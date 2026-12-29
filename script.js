@@ -15,7 +15,8 @@
  *   9. Maths panel
  *  10. Chat
  *  11. Colours and dark mode
- *  12. Start-up
+ *  12. Without the internet
+ *  13. Start-up
  */
 (function () {
     'use strict';
@@ -24,6 +25,9 @@
     const Logic = window.HFLogic;
     const Chat = window.HFChat;
     const Leaflet = window.L;
+
+    // Is the page opened from this computer (a file, or npm start), and not from a public web address?
+    const ON_THIS_COMPUTER = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
     // ==================================================================
     // 1. SETTINGS AND STATE
@@ -217,10 +221,10 @@
         } catch { /* no sound on this device */ }
     }
 
-    function scrollToSection(id) {
+    function scrollToSection(id, instant = false) {
         const element = document.getElementById(id);
         const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;     // respect the system setting
-        if (element) element.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+        if (element) element.scrollIntoView({ behavior: calm || instant ? 'instant' : 'smooth', block: 'start' });
     }
 
     /**
@@ -920,6 +924,7 @@
         const ranking = applyRanking();
         state.roadStatus = applied === 0 ? 'failed' : (ranking.complete ? 'ok' : 'partial');
         renderHospitals();
+        holdGuideInView = false;            // the list has its final height now
         if (state.openGuideId) renderGuideWhere();
         if ($('#sosDialog').open) renderSos();
     }
@@ -1081,6 +1086,7 @@
 
     function renderHospitals() {
         keepFocus($('#hospitals'), drawHospitals);
+        if (holdGuideInView && state.openGuideId) scrollToSection(guideAnchor(), true);
     }
 
     function drawHospitals() {
@@ -1663,7 +1669,9 @@
             else if (target.id === 'guidePrint') window.print();
             else if (target.id === 'guideShare') {
                 const urgency = Logic.urgencyFor(guide, state.ageGroup);
-                shareText(guide.title, `${guide.title} (${urgency.label})\n` + guide.steps.map((step, i) => `${i + 1}. ${step}`).join('\n'));
+                const link = guideLink(guide);
+                shareText(guide.title, `${guide.title} (${urgency.label})\n` + guide.steps.map((step, i) => `${i + 1}. ${step}`).join('\n') +
+                    (link ? `\nFull guide: ${link}` : ''));
             } else if (target.id === 'timerToggle') toggleTimer();
             else if (target.id === 'timerReset') { resetTimer(guide); renderGuideTools(); }
             else if (target.id === 'cprToggle') toggleCpr();
@@ -1692,16 +1700,27 @@
         $('#guideDetail').hidden = false;
         renderGuideDetail();
         renderMaths();
+        // give the guide its own address, unless we are here because the address already changed
+        if (options.history !== false && guideIdFromAddress() !== guideId) {
+            setAddress('push', guideId, GUIDE_ADDRESS + encodeURIComponent(guideId));
+        }
         if (options.scroll !== false) {
-            // on a phone go straight to the guide; on a wide screen keep the age control in view
-            scrollToSection(window.matchMedia('(max-width: 720px)').matches ? 'guideDetail' : 'first-aid');
+            scrollToSection(guideAnchor(), options.instant);
             $('#guideDetail').focus({ preventScroll: true });
         }
     }
 
-    function closeGuide() {
+    /** Where the page scrolls to for a guide: on a phone straight to the guide, on a wide screen so the age control stays in view. */
+    function guideAnchor() {
+        return window.matchMedia('(max-width: 720px)').matches ? 'guideDetail' : 'first-aid';
+    }
+
+    function closeGuide(options = {}) {
         const hadFocus = $('#guideDetail').contains(document.activeElement);
         const guideId = state.openGuideId;
+        holdGuideInView = false;
+        // this page of the history no longer shows a guide; a guide address goes back to the section's address
+        if (guideId && options.history !== false) setAddress('replace', null, guideIdFromAddress() ? '#first-aid' : undefined);
         stopSpeaking();
         stopCpr();
         resetTimer(null);
@@ -1717,6 +1736,58 @@
             const tile = guideId ? $(`#guideGrid [data-guide="${CSS.escape(guideId)}"]`) : null;
             (tile || $('.tabs [tabindex="0"]') || $('#tabEmergency')).focus();
         }
+    }
+
+    // ----- the address bar and the Back button -----
+    // An open guide has its own address (…#guide/choking). The Back button of the phone or the
+    // browser then closes the guide instead of leaving the app, and a guide can be bookmarked or
+    // sent to someone as a link. Every page of the history remembers which guide was open on it.
+    const GUIDE_ADDRESS = '#guide/';
+    let holdGuideInView = false;        // after a link straight to a guide: keep it on screen while the hospital list above it loads
+
+    function guideIdFromAddress() {
+        if (!location.hash.startsWith(GUIDE_ADDRESS)) return null;
+        let id = '';
+        try { id = decodeURIComponent(location.hash.slice(GUIDE_ADDRESS.length)); } catch { /* not a valid address */ }
+        return Logic.guideById(id) ? id : null;
+    }
+
+    function setAddress(how, guideId, url) {
+        try {
+            if (how === 'push') history.pushState({ hfGuide: guideId }, '', url);
+            else history.replaceState({ hfGuide: guideId }, '', url);
+        } catch { /* a page inside a frame may not be allowed to; the guide still opens */ }
+    }
+
+    /** Runs when the address changes by Back, Forward, a link in the page or typing. Shows the guide that belongs there. */
+    function syncGuideWithAddress() {
+        const seenBefore = Boolean(history.state && Object.hasOwn(history.state, 'hfGuide'));
+        // A guide address always wins. Otherwise a page seen before shows what it showed then,
+        // and a new page (a link such as "Hospitals" was pressed) keeps what is open now.
+        const wanted = guideIdFromAddress() || (seenBefore ? history.state.hfGuide : state.openGuideId);
+        if (!seenBefore) setAddress('replace', wanted || null);
+        if (wanted && wanted !== state.openGuideId) openGuide(wanted, { history: false });
+        else if (!wanted && state.openGuideId) closeGuide({ history: false });
+    }
+
+    /** Start-up: a link straight to a guide opens it. */
+    function setupAddress() {
+        const linked = guideIdFromAddress();
+        setAddress('replace', linked);
+        if (linked) {
+            openGuide(linked, { history: false, instant: true });
+            holdGuideInView = true;
+            // the hold ends as soon as the user moves the page themselves
+            ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(type =>
+                window.addEventListener(type, () => { holdGuideInView = false; }, { once: true, passive: true, capture: true }));
+        }
+        window.addEventListener('popstate', syncGuideWithAddress);
+        window.addEventListener('hashchange', syncGuideWithAddress);
+    }
+
+    /** The web address of a guide, when the app is on the public web. On this computer there is no address worth sending. */
+    function guideLink(guide) {
+        return ON_THIS_COMPUTER ? '' : `${location.origin}${location.pathname}${GUIDE_ADDRESS}${encodeURIComponent(guide.id)}`;
     }
 
     function setupGuides() {
@@ -2257,8 +2328,7 @@
     async function detectGemini() {
         // The helper only ever runs on the user's own computer. A public copy of the app (on GitHub
         // Pages, for example) has nothing to look for, so it makes no request at all.
-        const onThisComputer = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-        const backends = !onThisComputer ? []
+        const backends = !ON_THIS_COMPUTER ? []
             : (location.protocol === 'file:' ? CONFIG.CHAT_BACKENDS.slice(1) : CONFIG.CHAT_BACKENDS);
         for (const baseUrl of backends) {
             try {
@@ -2319,7 +2389,29 @@
     }
 
     // ==================================================================
-    // 12. START-UP
+    // 12. WITHOUT THE INTERNET
+    // ==================================================================
+
+    /**
+     * Keeps a copy of the app in the browser (see sw.js), so that after one visit it opens with no
+     * connection. Tells the user when the connection goes and comes back.
+     */
+    function setupOffline() {
+        if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js').catch(error => console.warn('The offline copy could not be set up.', error));
+            });
+        }
+        window.addEventListener('offline', () => toast('No internet. The first-aid guides, the chat and the emergency numbers still work.'));
+        window.addEventListener('online', () => {
+            toast('Back online.');
+            // a list that could not be loaded, or came from the saved copy, is fetched again
+            if (state.location && (state.listStatus === 'error' || state.cachedAt)) loadHospitals();
+        });
+    }
+
+    // ==================================================================
+    // 13. START-UP
     // ==================================================================
     document.addEventListener('DOMContentLoaded', () => {
         const savedAge = readStore('hf.ageGroup');
@@ -2345,6 +2437,8 @@
         renderContacts();
         renderMaths();
 
+        setupAddress();
+        setupOffline();
         startLocation();
         detectGemini();
     });

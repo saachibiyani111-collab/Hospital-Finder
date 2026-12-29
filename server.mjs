@@ -36,7 +36,8 @@ const contentTypes = {
     '.png': 'image/png',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
-    '.woff2': 'font/woff2'
+    '.woff2': 'font/woff2',
+    '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
 
 const ageGroupNotes = {
@@ -353,6 +354,16 @@ const server = createServer((request, response) => {
             response.destroy();
         }
     });
+});
+
+server.on('error', error => {
+    if (error.code === 'EADDRINUSE') {
+        console.error(`Port ${port} is already in use. Hospital Finder may already be running: open http://${host}:${port}`);
+        console.error('To use another port, set PORT in the .env file (for example PORT=3001) and start again.');
+    } else {
+        console.error(`The server could not start: ${error.message}`);
+    }
+    process.exit(1);
 });
 
 server.listen(port, host, () => {
