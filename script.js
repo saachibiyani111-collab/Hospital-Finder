@@ -602,6 +602,7 @@
         if (!map.you) {
             map.you = Leaflet.marker(point, {
                 draggable: true,
+                keyboard: false,            // it can only be dragged with a pointer; keyboard users have "Change location"
                 zIndexOffset: 1000,
                 title: 'You are here. Drag to correct.',
                 icon: Leaflet.divIcon({ className: 'pin-you', html: '<span></span>', iconSize: [26, 26], iconAnchor: [13, 13] })
@@ -633,6 +634,7 @@
         list.slice(0, 60).forEach((hospital, index) => {
             const marker = Leaflet.marker([hospital.lat, hospital.lng], {
                 title: hospital.name,
+                keyboard: false,            // up to 60 pins would be 60 stops for the Tab key; the list beside the map has the same hospitals
                 icon: Leaflet.divIcon({
                     className: `pin-hospital${hospital.id === state.routeId ? ' is-target' : ''}`,
                     html: `<span>${index + 1}</span>`, iconSize: [28, 28], iconAnchor: [14, 14]

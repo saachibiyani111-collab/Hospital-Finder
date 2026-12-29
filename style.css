@@ -189,6 +189,7 @@ legend { padding: 0; }
 }
 .skip-link { position: absolute; left: 12px; top: -60px; z-index: 2000; padding: 10px 14px; background: var(--ink); color: var(--surface); border-radius: 6px; }
 .skip-link:focus { top: 12px; }
+.noscript { max-width: var(--width); margin: 20px auto; padding: 16px 20px; background: var(--red-soft); border: 1px solid var(--red); border-radius: 8px; font-weight: 700; }
 
 /* ---------- 4. Buttons, tags, switches ---------- */
 .btn {
