@@ -20,6 +20,7 @@ const SLOW_MS = 3000;
 const FILES = [
     './',
     'index.html',
+    'theme.js',
     'style.css',
     'data.js',
     'logic.js',

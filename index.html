@@ -3,6 +3,25 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!--
+        Security policy. Hospital names and addresses come from a public map that anyone can edit.
+        The code already shows them as plain text; this is the second lock on the same door:
+        the browser runs only scripts from the app's own files, and the page may talk only to the
+        services listed here. A new outside service must be added to connect-src (or img-src for
+        pictures), otherwise the browser blocks it. tests/app-files.test.mjs checks the list.
+    -->
+    <meta http-equiv="Content-Security-Policy" content="
+        default-src 'self';
+        script-src 'self';
+        style-src 'self' 'unsafe-inline';
+        img-src 'self' data: https://tile.openstreetmap.org;
+        font-src 'self';
+        connect-src 'self' https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee https://nominatim.openstreetmap.org https://router.project-osrm.org https://routing.openstreetmap.de http://127.0.0.1:3000;
+        manifest-src 'self';
+        worker-src 'self';
+        object-src 'none';
+        base-uri 'none';
+        form-action 'self'">
     <title>Hospital Finder and Emergency Guidance System</title>
     <meta name="description" content="Find the nearest hospitals by road distance, get first-aid steps for a child, adult or senior citizen, and reach Indian emergency numbers quickly.">
     <meta name="theme-color" content="#0a2468">
@@ -11,15 +30,7 @@
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <link rel="manifest" href="manifest.webmanifest">
     <!-- Apply the saved colours before the page is drawn, so there is no flash -->
-    <script>
-        (function () {
-            try {
-                var saved = JSON.parse(localStorage.getItem('hf.theme')) || {};
-                if (['royal', 'indigo', 'blue'].indexOf(saved.palette) !== -1) document.documentElement.dataset.theme = saved.palette;
-                if (saved.mode === 'dark' || saved.mode === 'light') document.documentElement.dataset.mode = saved.mode;
-            } catch (error) { /* keep the defaults */ }
-        })();
-    </script>
+    <script src="theme.js"></script>
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
     <link rel="stylesheet" href="style.css">
