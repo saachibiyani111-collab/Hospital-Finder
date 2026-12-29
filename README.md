@@ -6,6 +6,12 @@ A web app for the first minutes of a medical problem in India. It finds the near
 
 It was built as a Discrete Mathematics course project. The page shows the sets, relations, functions, logic and graphs behind every result it gives.
 
+**Try it: <https://saachibiyani111-collab.github.io/Hospital-Finder/>** (allow location, or type your area).
+
+![Hospitals near Shivajinagar, Pune: 42 hospitals within 5 km ranked by road distance, with the road route to the first one drawn on the map](docs/screenshots/hospitals.jpg)
+
+*The live site with real map data. The second hospital is nearer in a straight line (550 m against 870 m) but farther by road, so it is ranked second.*
+
 ![The first-aid guide for severe bleeding: the call strip, a 10-minute clock, the step checklist and the advice for the chosen age group](docs/screenshots/guide.png)
 
 ## What it does
@@ -37,6 +43,10 @@ The page has a section called *The discrete maths behind these results*. It prin
 | **Propositional logic** | Urgency level = min(3, severity + vulnerable), which is the same as Emergency ⇔ Critical ∨ (Serious ∧ Vulnerable). The tests check the rule against its truth table for all 108 pairs of condition and age group | `urgencyFor`, `tests/logic.test.mjs` |
 | **Graphs** | The road network is a weighted graph, and the road distance to a hospital is the length of a shortest path in it. The OSRM routing service computes the shortest paths. This project does not implement a shortest-path algorithm itself: it sorts the hospitals by that weight and checks that the road is never shorter than the straight line | `rankHospitals`, `applyRoadDistances` |
 
+![The maths panel of the live site: the sets H, N and S with their sizes, the relations, the functions, the urgency truth table and the graph fact, all with live values](docs/screenshots/maths.png)
+
+*The maths panel on the live site, for the hospital list shown above: 50 records received, 43 within 5 km, 42 after removing a duplicate. The road is on average 1.83 times the straight line there.*
+
 ![The mild fever guide for a senior citizen, marked "See a doctor today"](docs/screenshots/age-rule.png)
 
 *The urgency rule at work. Mild fever is a mild condition (score 1). For an adult the level stays 1, home care. A senior citizen is at higher risk (+1), so the level is 2: see a doctor today.*
@@ -65,7 +75,7 @@ VS Code Live Server also works: start Live Server (port 5500). Keep `npm start` 
 
 ## On a phone, and without the internet
 
-- **A phone needs https.** Phone browsers share location only on `https` pages. The app is a plain static site, so the project folder can be put on any https static host such as GitHub Pages. Only the optional Gemini part needs `server.mjs`.
+- **A phone needs https.** Phone browsers share location only on `https` pages, so on a phone use the live link at the top of this page. The app is a plain static site: GitHub Pages serves this repository as it is. Only the optional Gemini part needs `server.mjs`.
 - **It opens without the internet after one visit.** The browser keeps a copy of the app (`sw.js`). With no connection the guides, the chat helper and the emergency numbers work as usual. Hospitals and the map need the internet; the page shows the hospital list it saved earlier and says when it was saved.
 - **It can be installed.** On a phone, choose *Add to Home screen* in the browser menu. On Android, pressing and holding the icon offers shortcuts to the CPR, choking and severe bleeding guides.
 - **Every guide has its own address,** for example `…/#guide/choking`, so a guide can be bookmarked or sent to someone. The Back button closes a guide instead of leaving the app.
@@ -75,7 +85,7 @@ VS Code Live Server also works: start Live Server (port 5500). Keep `npm start` 
 
 | Command | What it checks | Size |
 |---|---|---|
-| `npm test` | The distance formula, the age and urgency rules, hospital ranking and recommendation, the chatbot. That the app's files fit together (the offline list, the install manifest, the security policy). The local server: the `.env` file and anything outside the project folder are never served, and the chat endpoint refuses malformed requests | 50 tests, no browser and no internet needed |
+| `npm test` | The distance formula, the age and urgency rules, hospital ranking and recommendation, the chatbot. That the app's files fit together (the offline list, the install manifest, the security policy). The local server: the `.env` file and anything outside the project folder are never served, and the chat endpoint refuses malformed requests | 51 tests, no browser and no internet needed |
 | `npm run test:browser` | Every screen in a real browser: the hospital list with each map service failing in turn, location, all 36 guides for all 3 age groups, both clocks with the time moved forward as if the phone had been locked, the emergency sheet, the chat, the Back button, the app on a public file server and with the connection cut, keyboard use, and an accessibility check (axe-core, WCAG 2.1 levels A and AA) of 17 states in every colour theme, light and dark, desktop and phone | 86 checks |
 
 Both run on GitHub for every push (the badge at the top).
@@ -89,7 +99,7 @@ npx playwright install chromium
 npm test
 ```
 
-The browser tests replace the public map services with stand-ins that return made-up hospitals, so the result is the same on every run and no outside server is loaded. They show that the app handles the answers and the failures correctly. They do not show that the public servers are up.
+The browser tests replace the public map services with stand-ins that return made-up hospitals, so the result is the same on every run and no outside server is loaded. They show that the app handles the answers and the failures correctly. They do not show that the public servers are up. The live site was checked by hand against the real services: the area search, the hospital list, road distances, the route and the map.
 
 ## When something fails
 

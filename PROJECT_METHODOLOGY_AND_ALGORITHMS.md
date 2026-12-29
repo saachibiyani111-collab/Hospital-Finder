@@ -45,7 +45,8 @@ Improvements made before the project was published on GitHub:
 - **The maths panel always prints the right expression for S.** With a name search or a speciality chosen as well as a quick filter, it used to print only the quick filters next to a count that included all of them. (4.1)
 - **A second lock against harmful map data:** a Content-Security-Policy. (5.9)
 - **A public copy of the app makes no request to the Gemini helper,** which only ever runs on the user's own computer.
-- **Tests:** from 29 to 50, plus 86 checks in a real browser. (8)
+- **Tests:** from 29 to 51, plus 86 checks in a real browser. (8)
+- **Published on GitHub Pages,** so the app opens from a link on a phone, where location needs `https`. The real map data showed one more case: a hospital stored with several names in one field now shows the first name only.
 
 ## 3. How the code is organised
 
@@ -60,7 +61,7 @@ script.js      PAGE        location, map, lists, guide pages, chat window
 sw.js          keeps a copy of the app in the browser, so it opens without the internet
 manifest.webmanifest, icons/     let a phone install the app on its home screen
 server.mjs     optional local server for the Gemini key
-tests/         50 automated tests for the rules, the files and the local server
+tests/         51 automated tests for the rules, the files and the local server
 tests/browser/ 86 checks that drive the page in a real browser
 ```
 
@@ -243,7 +244,7 @@ buildHospitalList(records, user, r):
     return kept
 ```
 
-Normalising a record picks the name (English name when the main name is in another script), builds an address, reads phone, emergency department, 24-hour opening and bed count when the map has them, and builds the Offers pairs.
+Normalising a record picks the name (English name when the main name is in another script, and the first name when the map holds several in one field), builds an address, reads phone, emergency department, 24-hour opening and bed count when the map has them, and builds the Offers pairs.
 
 ### 5.3 Road distance and ranking
 
@@ -401,9 +402,9 @@ The text follows standard first-aid practice and is general guidance only. No me
 
 ## 8. Testing
 
-`npm test` runs 50 automated tests without a browser or the internet, in three files.
+`npm test` runs 51 automated tests without a browser or the internet, in three files.
 
-`tests/logic.test.mjs` (29 tests) covers the calculations and the chatbot:
+`tests/logic.test.mjs` (30 tests) covers the calculations and the chatbot:
 
 - Haversine against known city distances, symmetry, zero distance
 - the age function for every age from 0 to 120
@@ -476,7 +477,7 @@ Manual checks to repeat on the page before a demo:
 - On a laptop the position is only as good as the browser's Wi-Fi or network estimate. The user may need to correct it.
 - The first-aid text is general guidance. It has not been reviewed by a doctor for this project.
 - The app opens without the internet only in a browser that has opened it once with a connection.
-- The browser tests use stand-in map services. They prove that the app handles the answers and the failures correctly, not that the public servers are up.
+- The browser tests use stand-in map services. They prove that the app handles the answers and the failures correctly, not that the public servers are up. The published copy (<https://saachibiyani111-collab.github.io/Hospital-Finder/>) was tried by hand against the real services for Shivajinagar, Pune: the area search, the hospital list (42 within 5 km), the road distances, the route and the map all answered.
 
 - Reading aloud uses the voices installed in the browser, so the accent and quality differ from one computer to another.
 
@@ -527,7 +528,7 @@ Each filter is a subset of N. Two filters together give the intersection, for ex
 It is the shortest path in the road graph from the user to the hospital, returned by the routing service as a sequence of points. We draw it; we do not compute it.
 
 **How do you know the code is correct?**
-50 automated tests cover the formulas and rules (including all 108 condition and age pairs of the urgency rule), the app's files and the local server. 86 more checks drive the page in a real browser, with stand-ins for the map services, and include an accessibility check of every screen. All of them run on GitHub for every push.
+51 automated tests cover the formulas and rules (including all 108 condition and age pairs of the urgency rule), the app's files and the local server. 86 more checks drive the page in a real browser, with stand-ins for the map services, and include an accessibility check of every screen. All of them run on GitHub for every push.
 
 **Why does the clock not simply count seconds?**
 Counting works only while the page gets a tick every second. A locked phone or a background tab gives far fewer ticks, so a counted clock runs slow, and the 5-minute seizure warning would come late. The app stores the time the clock was started and subtracts it from the time now.

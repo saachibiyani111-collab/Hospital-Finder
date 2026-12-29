@@ -249,8 +249,10 @@
             return null;
         }
 
-        const localName = tags.name || element.name || element.namedetails?.name || '';
-        const englishName = tags['name:en'] || element.namedetails?.['name:en'] || '';
+        // the map sometimes holds several names in one field, separated by ";" ("Munot Hospital;munot clinic"): show the first
+        const firstName = text => String(text || '').split(';')[0].trim();
+        const localName = firstName(tags.name || element.name || element.namedetails?.name);
+        const englishName = firstName(tags['name:en'] || element.namedetails?.['name:en']);
         let name = LATIN.test(localName) ? localName : (englishName || localName);
         name = name || tags.official_name || tags.short_name || tags.operator || '';
         const named = Boolean(name);

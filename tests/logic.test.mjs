@@ -153,6 +153,13 @@ test('A name in another script falls back to the English name', () => {
     assert.equal(h.name, 'Sassoon Hospital');
 });
 
+test('A record with several names in one field shows the first one', () => {
+    const h = L.normalizeHospital({ type: 'node', id: 7, lat: 18.52, lon: 73.85, tags: { amenity: 'hospital', name: 'Alliance Munot Hospital;munot hospital' } }, null);
+    assert.equal(h.name, 'Alliance Munot Hospital');
+    const plain = L.normalizeHospital({ type: 'node', id: 8, lat: 18.52, lon: 73.85, tags: { amenity: 'hospital', name: 'Naik Hospital, Pune' } }, null);
+    assert.equal(plain.name, 'Naik Hospital, Pune', 'a comma is part of the name');
+});
+
 test('Records that are not hospitals are rejected', () => {
     assert.equal(L.normalizeHospital({ category: 'highway', type: 'bus_stop', lat: '18.46', lon: '73.86', name: 'Hospital Stop' }, origin), null);
     assert.equal(L.normalizeHospital({ type: 'node', id: 1, tags: { name: 'No coordinates' } }, origin), null);
