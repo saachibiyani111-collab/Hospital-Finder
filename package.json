@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/logic.test.mjs"
+    "test": "node --test tests/logic.test.mjs tests/app-files.test.mjs tests/server.test.mjs",
+    "test:browser": "npm test --prefix tests/browser"
   },
   "description": "Hospital Finder and Emergency Guidance System (Discrete Mathematics course project)"
 }
