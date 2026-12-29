@@ -50,7 +50,8 @@
         MAX_ROUTED: 450,                // at most five requests
         TILE_URL: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
         CHAT_BACKENDS: ['', 'http://127.0.0.1:3000'],
-        TIMER_TICK_MS: 1000,            // one timer second
+        TIMER_TICK_MS: 250,             // how often a running clock is checked against the time of day
+        TIMER_SPEED: 1,                 // 60 makes a clock run a minute a second: handy to show a 20-minute clock in a demo
         CPR_BEATS_PER_MINUTE: 110,      // chest compressions: 100 to 120 a minute
         THEMES: [                       // the first one is the default
             { id: 'royal', label: 'Royal blue', colors: ['#0a2468', '#1a56db'] },
@@ -176,6 +177,7 @@
             await navigator.clipboard.writeText(text);
             return true;
         } catch {
+            const before = document.activeElement;
             const area = document.createElement('textarea');       // older browsers and plain-file pages
             area.value = text;
             area.style.cssText = 'position:fixed;opacity:0';
@@ -184,6 +186,7 @@
             let copied = false;
             try { copied = document.execCommand('copy'); } catch { /* nothing more to try */ }
             area.remove();
+            if (before && before.isConnected) before.focus({ preventScroll: true });     // selecting the text took the focus
             return copied;
         }
     }
@@ -218,6 +221,31 @@
         const element = document.getElementById(id);
         const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;     // respect the system setting
         if (element) element.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+    }
+
+    /**
+     * Parts of the page are redrawn by replacing their HTML, and that also replaces the button the
+     * keyboard was on. This remembers which control had the focus and puts it on the new copy, so a
+     * keyboard or screen-reader user is not thrown back to the top of the page.
+     */
+    function keepFocus(container, redraw) {
+        const before = document.activeElement;
+        const mark = container && container.contains(before) ? focusMark(before) : '';
+        redraw();
+        if (mark && !before.isConnected) {
+            const again = container.querySelector(mark);
+            if (again) again.focus({ preventScroll: true });
+        }
+    }
+
+    /** A selector that finds the same control again after its HTML was replaced. */
+    function focusMark(element) {
+        if (element.id) return `#${CSS.escape(element.id)}`;
+        const row = element.closest('[data-id]');
+        const scope = row ? `[data-id="${CSS.escape(row.dataset.id)}"] ` : '';
+        const attribute = ['data-filter', 'data-route', 'data-share', 'data-step', 'data-sos-guide', 'data-sos-goto', 'data-guide', 'href']
+            .find(name => element.hasAttribute(name));
+        return attribute ? `${scope}${element.localName}[${attribute}="${CSS.escape(element.getAttribute(attribute))}"]` : '';
     }
 
     function ageNoun(ageGroup) {
@@ -484,9 +512,11 @@
 
     function openLocationSearch(open, focus = true) {
         const form = $('#locationSearch');
+        const hadFocus = form.contains(document.activeElement);
         form.hidden = !open;
         $('#changeLocationButton').setAttribute('aria-expanded', String(open));
         if (open && focus && state.location) $('#locationInput').focus({ preventScroll: true });
+        if (!open && hadFocus) $('#changeLocationButton').focus({ preventScroll: true });     // the box that held the focus is gone
     }
 
     /** Lets the user type an area name and pick the right place from a short list. */
@@ -532,9 +562,9 @@
                         const short = String(place.display_name).split(',').slice(0, 2).map(part => part.trim()).join(', ');
                         stopWatching();
                         setLocation({ lat: Number(place.lat), lng: Number(place.lon), accuracy: null, source: 'manual', label: short });
+                        openLocationSearch(false);          // first, while the pressed button still holds the keyboard
                         results.innerHTML = '';
                         $('#locationInput').value = '';
-                        openLocationSearch(false);
                         toast(`Location set to ${short}.`);
                     });
                 });
@@ -684,7 +714,13 @@
             <div class="route-bar-text"><strong>${esc(hospital.name)}</strong><span>${esc(detail)}</span></div>
             <a class="btn btn-primary" href="${esc(directionsUrl(hospital))}" target="_blank" rel="noopener noreferrer">Directions</a>
             <button type="button" class="icon-button" id="routeClear" aria-label="Remove the route from the map"><i class="fas fa-xmark" aria-hidden="true"></i></button>`;
-        $('#routeClear').addEventListener('click', () => { clearRoute(); updateMapLocation(true); });
+        $('#routeClear').addEventListener('click', () => {
+            clearRoute();
+            updateMapLocation(true);
+            // the button that was pressed is gone: go back to this hospital's Route button, or to the map
+            const again = $(`.hospital-row[data-id="${CSS.escape(hospitalId)}"] [data-route]`);
+            (again || $('#map')).focus({ preventScroll: true });
+        });
         if (options.scroll !== false && window.matchMedia('(max-width: 960px)').matches) scrollToSection('map');
     }
 
@@ -956,20 +992,21 @@
             <li class="hospital-row" data-id="${esc(hospital.id)}">
                 ${milestoneHtml(hospital)}
                 <div class="hospital-body">
-                    <h3><span class="hospital-rank">${index + 1}</span> ${esc(hospital.name)}</h3>
+                    <h3 tabindex="-1"><span class="hospital-rank">${index + 1}</span> ${esc(hospital.name)}</h3>
                     <p class="hospital-address">${hospital.address ? esc(hospital.address) : 'Address not on the map. Use Directions to reach it.'}</p>
                     <p class="hospital-distance">${distanceLine}</p>
                     ${facts.length ? `<ul class="hospital-facts">${facts.join('')}</ul>` : ''}
                 </div>
                 <div class="hospital-actions">
-                    <a class="btn btn-primary" href="${esc(directionsUrl(hospital))}" target="_blank" rel="noopener noreferrer">
+                    <a class="btn btn-primary" href="${esc(directionsUrl(hospital))}" target="_blank" rel="noopener noreferrer"
+                        aria-label="Directions to ${esc(hospital.name)}">
                         <i class="fas fa-diamond-turn-right" aria-hidden="true"></i> Directions</a>
                     <div class="action-row">
-                        <button type="button" data-route="${esc(hospital.id)}"><i class="fas fa-route" aria-hidden="true"></i>Route</button>
+                        <button type="button" data-route="${esc(hospital.id)}" aria-label="Route to ${esc(hospital.name)} on the map"><i class="fas fa-route" aria-hidden="true"></i>Route</button>
                         ${hospital.phone
-                            ? `<a href="tel:${esc(hospital.phone.dial)}" title="${esc(hospital.phone.display)}"><i class="fas fa-phone" aria-hidden="true"></i>Call</a>`
+                            ? `<a href="tel:${esc(hospital.phone.dial)}" title="${esc(hospital.phone.display)}" aria-label="Call ${esc(hospital.name)}"><i class="fas fa-phone" aria-hidden="true"></i>Call</a>`
                             : '<span class="is-off" title="No phone number on the map" aria-label="No phone number on the map"><i class="fas fa-phone-slash" aria-hidden="true"></i>Call</span>'}
-                        <button type="button" data-share="${esc(hospital.id)}"><i class="fas fa-share-nodes" aria-hidden="true"></i>Share</button>
+                        <button type="button" data-share="${esc(hospital.id)}" aria-label="Share ${esc(hospital.name)}"><i class="fas fa-share-nodes" aria-hidden="true"></i>Share</button>
                     </div>
                 </div>
             </li>`;
@@ -1043,6 +1080,10 @@
     }
 
     function renderHospitals() {
+        keepFocus($('#hospitals'), drawHospitals);
+    }
+
+    function drawHospitals() {
         const list = $('#hospitalList');
         const more = $('#hospitalMore');
         const summary = $('#hospitalSummary');
@@ -1083,7 +1124,7 @@
         summary.textContent = total === 0
             ? `No hospitals are mapped within ${state.radiusKm} km of this spot.`
             : `${total} ${total === 1 ? 'hospital' : 'hospitals'} within ${state.radiusKm} km` +
-              (visible.length !== total ? `, ${visible.length} match your search.` : '.');
+              (visible.length !== total ? `, ${visible.length} ${visible.length === 1 ? 'matches' : 'match'} your search.` : '.');
 
         if (total === 0) {
             const wider = CONFIG.RADII_KM.find(r => r > state.radiusKm);
@@ -1112,7 +1153,14 @@
             if (left > 0) {
                 more.innerHTML = `<button type="button" class="btn btn-quiet" id="showMore">Show ${Math.min(CONFIG.PAGE_SIZE, left)} more</button>
                     <span>Showing ${page.length} of ${visible.length}</span>`;
-                $('#showMore').addEventListener('click', () => { state.shown += CONFIG.PAGE_SIZE; renderHospitals(); });
+                $('#showMore').addEventListener('click', () => {
+                    const firstNew = state.shown;
+                    state.shown += CONFIG.PAGE_SIZE;
+                    renderHospitals();
+                    // continue from the first hospital that was added, not from the top of the page
+                    const heading = $$('#hospitalList .hospital-row h3')[firstNew];
+                    if (heading) heading.focus();
+                });
             }
         }
 
@@ -1184,6 +1232,7 @@
             const count = D.GUIDES.filter(guide => guide.category === tab.dataset.tab).length;
             tab.textContent = `${tab.dataset.tab === 'emergency' ? 'Emergencies' : 'Everyday problems'} (${count})`;
             tab.setAttribute('aria-selected', String(!query && tab.dataset.tab === state.guideTab));
+            tab.tabIndex = tab.dataset.tab === state.guideTab ? 0 : -1;       // Tab reaches one of them, the arrow keys the other
         });
         $('#triageKeyNote').textContent = `Shown for ${ageNoun(state.ageGroup)}, ${D.AGE_GROUPS[state.ageGroup].range}.`;
 
@@ -1224,7 +1273,8 @@
                     <strong>${esc(item.hospital.name)}</strong>
                     <span>${esc(item.reason)}. ${esc(distanceSentence(item.hospital))}.</span>
                 </div>
-                <a class="btn btn-primary" href="${esc(directionsUrl(item.hospital))}" target="_blank" rel="noopener noreferrer">Directions</a>
+                <a class="btn btn-primary" href="${esc(directionsUrl(item.hospital))}" target="_blank" rel="noopener noreferrer"
+                    aria-label="Directions to ${esc(item.hospital.name)}">Directions</a>
             </li>`).join('');
         const rule = urgency.level === 3
             ? 'In an emergency the nearest suitable hospital comes first.'
@@ -1307,13 +1357,24 @@
     }
 
     // ----- timer -----
+    // The clock is worked out from the time of day, not by counting ticks. A phone that locks its
+    // screen, or a tab left in the background, gives the page very few ticks or none at all, and a
+    // clock that counted them would run slow: the 5-minute seizure warning would come late.
     let timerHandle = null;
 
     function resetTimer(guide) {
         clearInterval(timerHandle);
         state.timer = guide && guide.timer
-            ? { running: false, elapsed: 0, total: guide.timer.minutes * 60, countUp: Boolean(guide.timer.countUp), finished: false }
+            ? { running: false, elapsed: 0, banked: 0, startedAt: 0, total: guide.timer.minutes * 60, countUp: Boolean(guide.timer.countUp), finished: false }
             : null;
+        keepScreenOn();
+    }
+
+    /** Whole seconds on the clock at this moment: what was banked before the last pause, plus the time since the start. */
+    function timerSeconds(timer) {
+        const sinceStart = timer.running ? (Date.now() - timer.startedAt) / 1000 * CONFIG.TIMER_SPEED : 0;
+        const seconds = Math.floor(timer.banked + sinceStart);
+        return timer.countUp ? seconds : Math.min(seconds, timer.total);
     }
 
     function clockText(seconds) {
@@ -1347,40 +1408,101 @@
             </section>`;
     }
 
-    /** Redraws only the tools, so a running clock never disturbs the rest of the page. */
+    /** Redraws the tools. Done only when a clock or the beat is started, paused, finished or reset. */
     function renderGuideTools() {
         const guide = Logic.guideById(state.openGuideId);
         const box = $('#guideTools');
         if (!guide || !box) return;
-        box.innerHTML = cprHtml(guide) + timerHtml(guide);
+        keepFocus(box, () => { box.innerHTML = cprHtml(guide) + timerHtml(guide); });
         box.hidden = box.innerHTML === '';
+    }
+
+    /**
+     * Runs a few times a second while a clock is going. Only the numbers are
+     * changed, so the Pause button stays where it is under the finger or the keyboard.
+     */
+    function tickTimer() {
+        const timer = state.timer;
+        const guide = Logic.guideById(state.openGuideId);
+        if (!timer || !timer.running || !guide) return;
+        const seconds = timerSeconds(timer);
+        if (seconds === timer.elapsed) return;
+        timer.elapsed = seconds;
+
+        if (seconds >= timer.total && !timer.finished) {
+            timer.finished = true;
+            beep(3);
+            toast(guide.timer.done || `${guide.timer.label}: time is up.`);
+            if (!timer.countUp) {                       // a count-down stops at zero; a count-up clock keeps going
+                timer.running = false;
+                timer.banked = timer.total;
+                clearInterval(timerHandle);
+                keepScreenOn();
+            }
+            renderGuideTools();                         // the box changes colour and the button its words
+            return;
+        }
+        const clock = $('#timerClock');
+        if (!clock) return;
+        clock.textContent = clockText(timer.countUp ? seconds : timer.total - seconds);
+        $('#timerFill').style.width = `${Math.min(100, seconds / timer.total * 100)}%`;
     }
 
     function toggleTimer() {
         const guide = Logic.guideById(state.openGuideId);
-        const timer = state.timer;
-        if (!guide || !timer) return;
-        if (timer.running) {
-            timer.running = false;
+        if (!guide || !state.timer) return;
+        if (state.timer.running) {
+            state.timer.banked = timerSeconds(state.timer);
+            state.timer.elapsed = state.timer.banked;
+            state.timer.running = false;
             clearInterval(timerHandle);
         } else {
-            if (timer.finished) resetTimer(guide);
+            if (state.timer.finished) resetTimer(guide);
             state.timer.running = true;
+            state.timer.startedAt = Date.now();
             beep(1, 660);
-            timerHandle = setInterval(() => {
-                const now = state.timer;
-                now.elapsed += 1;
-                if (now.elapsed >= now.total && !now.finished) {
-                    now.finished = true;
-                    beep(3);
-                    toast(guide.timer.done || `${guide.timer.label}: time is up.`);
-                    if (!now.countUp) { now.running = false; clearInterval(timerHandle); }
-                }
-                renderGuideTools();
-            }, CONFIG.TIMER_TICK_MS);
+            timerHandle = setInterval(tickTimer, CONFIG.TIMER_TICK_MS);
         }
+        keepScreenOn();
         renderGuideTools();
     }
+
+    // ----- keep the screen on -----
+    let screenLock = null;
+    let screenLockAsked = false;
+
+    /**
+     * Asks the phone not to dim or lock its screen while a clock or the
+     * compression beat is running, and lets it go again afterwards.
+     */
+    async function keepScreenOn() {
+        const wanted = () => Boolean((state.timer && state.timer.running) || state.cpr.running);
+        if (!('wakeLock' in navigator)) return;             // older browsers: nothing to ask
+        try {
+            if (wanted() && !screenLock && !screenLockAsked && document.visibilityState === 'visible') {
+                screenLockAsked = true;
+                const lock = await navigator.wakeLock.request('screen');
+                screenLockAsked = false;
+                lock.addEventListener('release', () => { if (screenLock === lock) screenLock = null; });
+                screenLock = lock;
+            }
+            if (!wanted() && screenLock) {                  // also covers a clock that was stopped while we were asking
+                const lock = screenLock;
+                screenLock = null;
+                await lock.release();
+            }
+        } catch {
+            screenLockAsked = false;                        // the phone said no (battery saver, for example); the clock still works
+        }
+    }
+
+    // Back on the page after the screen was locked or another app was open:
+    // show the right time at once, and ask for the screen again (the phone lets go of it when the page is hidden).
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        tickTimer();
+        keepScreenOn();
+    });
 
     // ----- CPR beat -----
     let cprHandle = null;
@@ -1404,6 +1526,7 @@
     function stopCpr() {
         clearInterval(cprHandle);
         state.cpr = { running: false, count: 0, sets: 0 };
+        keepScreenOn();
     }
 
     function toggleCpr() {
@@ -1413,6 +1536,7 @@
             return;
         }
         state.cpr = { running: true, count: 0, sets: 0 };
+        keepScreenOn();
         renderGuideTools();
         cprHandle = setInterval(() => {
             const cpr = state.cpr;
@@ -1437,10 +1561,10 @@
         const urgency = Logic.urgencyFor(guide, state.ageGroup);
         const clinicUrl = state.location
             ? `https://www.google.com/maps/search/${encodeURIComponent('doctor clinic')}/@${state.location.lat},${state.location.lng},15z` : '';
-        box.innerHTML = `
+        keepFocus(box, () => { box.innerHTML = `
             <h4>${urgency.level === 1 ? 'If it does not improve, where to go' : 'Where to go'}</h4>
             ${recommendedHospitalsHtml(guide, urgency)}
-            ${urgency.level < 3 && clinicUrl ? `<p class="guide-note"><a href="${esc(clinicUrl)}" target="_blank" rel="noopener noreferrer">Find a doctor or clinic near you on Google Maps</a></p>` : ''}`;
+            ${urgency.level < 3 && clinicUrl ? `<p class="guide-note"><a href="${esc(clinicUrl)}" target="_blank" rel="noopener noreferrer">Find a doctor or clinic near you on Google Maps</a></p>` : ''}`; });
     }
 
     function renderGuideDetail() {
@@ -1547,7 +1671,7 @@
                 const index = Number(target.dataset.step);
                 if (state.guideDone.has(index)) state.guideDone.delete(index);
                 else state.guideDone.add(index);
-                target.closest('.step').outerHTML = stepHtml(guide.steps[index], index);
+                keepFocus($('#guideSteps'), () => { target.closest('.step').outerHTML = stepHtml(guide.steps[index], index); });
                 updateStepsProgress(guide);
             }
         });
@@ -1576,6 +1700,8 @@
     }
 
     function closeGuide() {
+        const hadFocus = $('#guideDetail').contains(document.activeElement);
+        const guideId = state.openGuideId;
         stopSpeaking();
         stopCpr();
         resetTimer(null);
@@ -1586,6 +1712,11 @@
         $('#guideDetail').innerHTML = '';
         $('#guideBrowser').hidden = false;
         renderMaths();
+        if (hadFocus) {
+            // the guide that held the keyboard is gone: go back to its tile, or to the tabs if the tile is not on show
+            const tile = guideId ? $(`#guideGrid [data-guide="${CSS.escape(guideId)}"]`) : null;
+            (tile || $('.tabs [tabindex="0"]') || $('#tabEmergency')).focus();
+        }
     }
 
     function setupGuides() {
@@ -1596,6 +1727,17 @@
                 $('#guideSearch').value = '';
                 renderGuideGrid();
             });
+        });
+        // Arrow keys move between the tabs, as in any tab list.
+        $('.tabs').addEventListener('keydown', event => {
+            const tabs = $$('.tabs [role="tab"]');
+            const index = tabs.indexOf(document.activeElement);
+            const target = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+            if (index === -1 || target === undefined) return;
+            event.preventDefault();
+            const tab = tabs[(target + tabs.length) % tabs.length];
+            tab.click();
+            tab.focus();
         });
         $('#guideSearch').addEventListener('input', event => {
             state.guideQuery = event.target.value;
@@ -1701,7 +1843,8 @@
                     <li class="pick">
                         ${milestoneHtml(item.hospital, true)}
                         <div class="pick-body"><strong>${esc(item.hospital.name)}</strong><span>${esc(item.reason)}. ${esc(distanceSentence(item.hospital))}.</span></div>
-                        <a class="btn btn-primary" href="${esc(directionsUrl(item.hospital))}" target="_blank" rel="noopener noreferrer">Directions</a>
+                        <a class="btn btn-primary" href="${esc(directionsUrl(item.hospital))}" target="_blank" rel="noopener noreferrer"
+                            aria-label="Directions to ${esc(item.hospital.name)}">Directions</a>
                     </li>`).join('')}</ol>`;
         }
 
@@ -1717,7 +1860,7 @@
                 </div>`;
         }
 
-        $('#sosBody').innerHTML = `
+        keepFocus($('#sosBody'), () => { $('#sosBody').innerHTML = `
             <div class="sos-calls">
                 <a class="sos-call" href="tel:108"><strong>108</strong><span>Call an ambulance</span></a>
                 <a class="sos-call is-second" href="tel:112"><strong>112</strong><span>Police, fire, ambulance</span></a>
@@ -1738,7 +1881,7 @@
                         return `<button type="button" class="btn btn-quiet" data-sos-guide="${id}"><i class="fas ${guide.icon}" aria-hidden="true"></i> ${esc(guide.title)}</button>`;
                     }).join('')}
                 </div>
-            </section>`;
+            </section>`; });
     }
 
     function openSos() {
@@ -1782,13 +1925,17 @@
         const guide = Logic.guideById(state.openGuideId) || Logic.guideById('mild-fever');
         const ready = state.listStatus === 'ready';
         const activeFilters = FILTERS.filter(filter => state.filters.has(filter.id));
+        const narrowing = [];                       // every set that N is intersected with to give S
+        if (state.hospitalQuery.trim()) narrowing.push(`{ h : name or address contains "${esc(state.hospitalQuery.trim())}" }`);
+        if (state.speciality) narrowing.push(`{ h : offers ${esc(D.SPECIALITIES[state.speciality].label)} }`);
+        activeFilters.forEach(filter => narrowing.push(esc(filter.label)));
 
         // --- Sets ---
         const sets = ready
             ? `<p><span class="m">H</span> = hospital records received from the map: <b>|H| = ${state.fetched}</b></p>
                <p><span class="m">N</span> = { h ∈ H : d(you, h) ≤ ${state.radiusKm} km }: <b>|N| = ${state.inRadius}</b>, and ${hospitals.length} after removing duplicates</p>
-               <p><span class="m">S</span> = ${activeFilters.length
-                    ? `N ∩ ${activeFilters.map(filter => esc(filter.label)).join(' ∩ ')}`
+               <p><span class="m">S</span> = ${narrowing.length
+                    ? `N ∩ ${narrowing.join(' ∩ ')}`
                     : 'hospitals left after your search and filters'}: <b>|S| = ${visible.length}</b></p>
                <p class="maths-fact">S ⊆ N ⊆ H</p>`
             : '<p>Set your location to fill in the sets H (all hospitals found), N (within the radius) and S (after your filters).</p>';
@@ -1940,6 +2087,7 @@
             row.appendChild(el('strong', '', hospital.name));
             row.appendChild(el('span', '', `${item.reason ? `${item.reason}. ` : ''}${distanceSentence(hospital)}.`));
             const link = el('a', '', 'Directions');
+            link.setAttribute('aria-label', `Directions to ${hospital.name}`);
             link.href = directionsUrl(hospital);
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
@@ -2105,9 +2253,13 @@
         $('#chatPanel').addEventListener('keydown', event => { if (event.key === 'Escape') setChatOpen(false); });
     }
 
-    /** Is the optional Gemini backend (npm start) running with a key? */
+    /** Is the optional Gemini helper (npm start, with a key) running on this computer? */
     async function detectGemini() {
-        const backends = location.protocol === 'file:' ? CONFIG.CHAT_BACKENDS.slice(1) : CONFIG.CHAT_BACKENDS;
+        // The helper only ever runs on the user's own computer. A public copy of the app (on GitHub
+        // Pages, for example) has nothing to look for, so it makes no request at all.
+        const onThisComputer = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+        const backends = !onThisComputer ? []
+            : (location.protocol === 'file:' ? CONFIG.CHAT_BACKENDS.slice(1) : CONFIG.CHAT_BACKENDS);
         for (const baseUrl of backends) {
             try {
                 const health = await fetchJson(`${baseUrl}/api/health`, 2500);
@@ -2150,7 +2302,12 @@
             </button>`).join('');
         applyTheme(root.dataset.theme, root.dataset.mode, false);
 
-        const setOpen = open => { menu.hidden = !open; button.setAttribute('aria-expanded', String(open)); };
+        const setOpen = open => {
+            const hadFocus = menu.contains(document.activeElement);
+            menu.hidden = !open;
+            button.setAttribute('aria-expanded', String(open));
+            if (!open && hadFocus) button.focus({ preventScroll: true });
+        };
         button.addEventListener('click', event => { event.stopPropagation(); setOpen(menu.hidden); });
         document.addEventListener('click', event => { if (!menu.hidden && !menu.contains(event.target)) setOpen(false); });
         document.addEventListener('keydown', event => { if (event.key === 'Escape') setOpen(false); });

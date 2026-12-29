@@ -249,6 +249,7 @@ legend { padding: 0; }
     box-shadow: inset 0 0 0 2px var(--brand), inset 0 0 0 3.5px rgba(255, 255, 255, 0.9);
     font-family: var(--font-display); font-size: 1.5rem; font-weight: 700; line-height: 1;
 }
+.brand-sign::before { content: 'H'; }       /* the sign is a picture, so the letter is drawn here and is not part of the link's text */
 .brand-name { font-family: var(--font-display); font-size: 1.3rem; font-weight: 700; white-space: nowrap; }
 .topnav { display: flex; gap: 2px; margin-left: auto; }
 .topnav a { padding: 8px 12px; border-radius: 8px; color: var(--ink); text-decoration: none; font-family: var(--font-display); font-size: 1.05rem; font-weight: 500; white-space: nowrap; }
@@ -725,8 +726,8 @@ legend { padding: 0; }
 .sos-section p { color: var(--ink-soft); font-size: 0.95rem; }
 .sos-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sos-buttons .btn { min-height: 40px; padding: 7px 14px; font-size: 1rem; }
-.btn-whatsapp { background: #128c4a; color: #fff; }
-.btn-whatsapp:hover { background: #0e7a40; }
+.btn-whatsapp { background: #0f8044; color: #fff; }       /* white text on this green: contrast 5.0 to 1 */
+.btn-whatsapp:hover { background: #0b6b37; }
 
 /* ---------- 15. Chat ---------- */
 .chat { position: fixed; right: 20px; bottom: 20px; z-index: 1300; display: grid; justify-items: end; gap: 12px; pointer-events: none; }
@@ -848,6 +849,7 @@ legend { padding: 0; }
     .location-actions { justify-content: flex-start; }
     .stat { padding: 12px; gap: 2px 10px; }
     .stat-value { font-size: 1.3rem; }
+    .stat-note { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }     /* room for two lines instead of a cut-off one */
     .tool-field { max-width: none; flex-basis: 40%; }
     .hospital-row { grid-template-columns: 62px minmax(0, 1fr); gap: 12px; padding: 14px; }
     .hospital-row .milestone { width: 62px; height: 72px; border-radius: 31px 31px 3px 3px; }
