@@ -614,7 +614,8 @@
                 'See a doctor today to find the cause.'
             ],
             avoid: ['Do not use ice-cold water or pile on blankets.',
-                'Do not take aspirin, ibuprofen or antibiotics without a doctor\'s advice. They can be risky in dengue.',
+                'Do not take aspirin or ibuprofen without a doctor\'s advice. They can cause bleeding in dengue.',
+                'Do not start antibiotics on your own. A doctor decides whether they are needed.',
                 'Do not ignore a fever that returns after it has gone away.'],
             emergencyIf: ['Stiff neck, severe headache or pain on looking at light', 'Confusion, unusual sleepiness or a seizure',
                 'Difficulty breathing', 'A rash that does not fade when pressed', 'Bleeding from the gums or nose, or black stools',
