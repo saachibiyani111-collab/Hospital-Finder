@@ -45,8 +45,8 @@ Improvements made before the project was published on GitHub:
 - **The maths panel always prints the right expression for S.** With a name search or a speciality chosen as well as a quick filter, it used to print only the quick filters next to a count that included all of them. (4.1)
 - **A second lock against harmful map data:** a Content-Security-Policy. (5.9)
 - **A public copy of the app makes no request to the Gemini helper,** which only ever runs on the user's own computer.
-- **Tests:** from 29 to 51, plus 86 checks in a real browser. (8)
-- **Published on GitHub Pages,** so the app opens from a link on a phone, where location needs `https`. The real map data showed one more case: a hospital stored with several names in one field now shows the first name only.
+- **Tests:** from 29 to 51, plus 88 checks in a real browser. (8)
+- **Published on GitHub Pages,** so the app opens from a link on a phone, where location needs `https`. The real services showed three more cases, all handled now: a hospital stored with several names in one field shows the first name only; when the main hospital service is refused and the shorter backup list is used, the page says that some hospitals may be missing (in one trial the backup gave 42 hospitals where the main service gives 204); and a place search that fails once is tried again by itself.
 
 ## 3. How the code is organised
 
@@ -62,7 +62,7 @@ sw.js          keeps a copy of the app in the browser, so it opens without the i
 manifest.webmanifest, icons/     let a phone install the app on its home screen
 server.mjs     optional local server for the Gemini key
 tests/         51 automated tests for the rules, the files and the local server
-tests/browser/ 86 checks that drive the page in a real browser
+tests/browser/ 88 checks that drive the page in a real browser
 ```
 
 Data, logic and page code are kept apart on purpose. `logic.js` never touches the page, so each rule can be tested on its own and explained on its own.
@@ -72,7 +72,7 @@ External services used at run time:
 | Service | Used for | If it fails |
 |---|---|---|
 | Browser Geolocation API | Position and its accuracy | The user types an area or drags the pin |
-| Overpass API (OpenStreetMap) | Hospitals within the radius | Nominatim search is tried, then the list saved in the browser |
+| Overpass API (OpenStreetMap) | Hospitals within the radius | Nominatim search is tried (at most 50 places, so the page says that some hospitals may be missing), then the list saved in the browser |
 | OSRM routing service | Road distance and driving time | Straight-line distance, clearly labelled |
 | Nominatim | Place name, area search | Coordinates are shown instead |
 | Google Gemini (optional) | Chat questions outside the guides | Built-in reply |
@@ -392,7 +392,8 @@ The text follows standard first-aid practice and is general guidance only. No me
 |---|---|
 | Location blocked or unavailable | A box to type the area, and the pin can be dragged |
 | Location is rough (over 1 km) | A warning that distances may be wrong, with how to fix it |
-| Hospital service does not answer | Backup service, then the list saved in the browser with the time it was saved |
+| Hospital service does not answer | Backup search, with a notice that some hospitals may be missing and "Try again". If that fails too, the list saved in the browser with the time it was saved |
+| Place search fails once | It is tried a second time after 1.2 seconds. If it fails again, the page says so |
 | No hospital within the radius | A button to search a wider radius |
 | Routing service does not answer | Straight-line distances, labelled as such, with "Try again". "Route" draws a dashed straight line and says so |
 | Gemini not set up or failing | The built-in assistant answers |
@@ -420,7 +421,7 @@ The text follows standard first-aid practice and is general guidance only. No me
 
 `tests/server.test.mjs` (12 tests) starts the local server and asks it for things over HTTP, the way a browser would. The `.env` file, other hidden files and anything outside the project folder are never served. The chat endpoint refuses malformed requests and requests from other websites before anything is sent to Gemini.
 
-`tests/browser/` holds 86 more checks that drive the page in a real browser (Chromium). The public map services are replaced by stand-ins with made-up hospitals, so the result is the same on every run and no outside server is loaded. They cover:
+`tests/browser/` holds 88 more checks that drive the page in a real browser (Chromium). The public map services are replaced by stand-ins with made-up hospitals, so the result is the same on every run and no outside server is loaded. They cover:
 
 - the hospital list: ranking by road distance, duplicates, a hospital name that contains HTML, radius, search, filters, sorting, route, sharing
 - every service failing in turn: routing, the hospital service, all of them, and no saved list
@@ -477,7 +478,7 @@ Manual checks to repeat on the page before a demo:
 - On a laptop the position is only as good as the browser's Wi-Fi or network estimate. The user may need to correct it.
 - The first-aid text is general guidance. It has not been reviewed by a doctor for this project.
 - The app opens without the internet only in a browser that has opened it once with a connection.
-- The browser tests use stand-in map services. They prove that the app handles the answers and the failures correctly, not that the public servers are up. The published copy (<https://saachibiyani111-collab.github.io/Hospital-Finder/>) was tried by hand against the real services for Shivajinagar, Pune: the area search, the hospital list (42 within 5 km), the road distances, the route and the map all answered.
+- The browser tests use stand-in map services. They prove that the app handles the answers and the failures correctly, not that the public servers are up. The published copy (<https://saachibiyani111-collab.github.io/Hospital-Finder/>) was tried by hand against the real services for Shivajinagar, Pune: the area search, the hospital list (204 within 5 km), the road distances, the route and the map all answered.
 
 - Reading aloud uses the voices installed in the browser, so the accent and quality differ from one computer to another.
 
@@ -528,7 +529,7 @@ Each filter is a subset of N. Two filters together give the intersection, for ex
 It is the shortest path in the road graph from the user to the hospital, returned by the routing service as a sequence of points. We draw it; we do not compute it.
 
 **How do you know the code is correct?**
-51 automated tests cover the formulas and rules (including all 108 condition and age pairs of the urgency rule), the app's files and the local server. 86 more checks drive the page in a real browser, with stand-ins for the map services, and include an accessibility check of every screen. All of them run on GitHub for every push.
+51 automated tests cover the formulas and rules (including all 108 condition and age pairs of the urgency rule), the app's files and the local server. 88 more checks drive the page in a real browser, with stand-ins for the map services, and include an accessibility check of every screen. All of them run on GitHub for every push.
 
 **Why does the clock not simply count seconds?**
 Counting works only while the page gets a tick every second. A locked phone or a background tab gives far fewer ticks, so a counted clock runs slow, and the 5-minute seizure warning would come late. The app stores the time the clock was started and subtracts it from the time now.

@@ -50,6 +50,24 @@ export default async function location({ browser, appUrl }) {
         await eventually(async () => assert.match(await textOf(page, '#locationMeta'), /^From your device/));
     });
 
+    await check('a place search that fails once is tried again by itself; if it keeps failing, the page says so', async () => {
+        const { page, services } = good;
+        await page.locator('#changeLocationButton').click();
+        services.fail.add('nominatim-once');
+        const before = services.calls.nominatimSearch;
+        await page.fill('#locationInput', 'Aundh');
+        await page.keyboard.press('Enter');
+        await page.locator('#locationResults button').first().waitFor();
+        assert.equal(services.calls.nominatimSearch - before, 2, 'one refused request, then one that answered');
+        services.fail.add('nominatim');
+        await page.fill('#locationInput', 'Baner');
+        await page.keyboard.press('Enter');
+        await eventually(async () => assert.match(await textOf(page, '#locationResults'), /Place search did not respond/), 15000);
+        services.fail.delete('nominatim');
+        await page.locator('#changeLocationButton').click();
+        assert.equal(await page.locator('#locationSearch').isHidden(), true);
+    });
+
     await check('dragging the blue pin sets the location by hand', async () => {
         const { page } = good;
         await listReady(page);

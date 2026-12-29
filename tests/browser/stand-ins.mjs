@@ -65,7 +65,8 @@ const PLACES = [
  *
  * Returns { calls, fail, hospitals }:
  *   calls      how often each service was asked, and any request to an address nobody expected
- *   fail       a Set; add 'overpass', 'nominatim', 'router' or 'tiles' to make that service stop answering
+ *   fail       a Set; add 'overpass', 'nominatim', 'router' or 'tiles' to make that service stop answering,
+ *              or 'nominatim-once' to make the next search fail and the one after it answer
  *   hospitals  the records the hospital services return (replace the array's contents to change them)
  *
  * options.ownHosts names the hosts the app itself is served from (requests to them are not touched).
@@ -102,6 +103,7 @@ export async function standIns(context, options = {}) {
     await context.route(/nominatim\.openstreetmap\.org\/search/, route => {
         calls.nominatimSearch += 1;
         if (fail.has('nominatim')) return route.abort();
+        if (fail.delete('nominatim-once')) return route.abort();        // refuses one request, then answers again
         const params = new URL(route.request().url()).searchParams;
         const query = params.get('q') ?? '';
         if (query === 'hospital') {

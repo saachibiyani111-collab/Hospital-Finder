@@ -173,7 +173,18 @@ export default async function hospitals({ browser, appUrl }) {
         assert.equal((await shownNames(page))[0], 'City General Hospital');
     });
 
+    await check('a backup list says that hospitals may be missing, and "Try again" brings the full list back', async () => {
+        assert.match(await textOf(page, '#distanceNote'), /Some hospitals may be missing\. The main map service did not answer, so this is a shorter backup list\./);
+        services.fail.delete('overpass');
+        await page.locator('#retryList').click();
+        await eventually(async () => assert.doesNotMatch(await textOf(page, '#distanceNote'), /may be missing/));
+        await listReady(page);
+        assert.equal(await textOf(page, '#hospitalSummary'), '12 hospitals within 5 km.');
+        assert.match(await focused(page), /Refresh/, 'the keyboard is not left on a button that has gone');
+    });
+
     await check('if no service answers, the list saved in this browser is shown with its time', async () => {
+        services.fail.add('overpass');
         services.fail.add('nominatim');
         services.fail.add('router');
         await page.locator('#refreshButton').click();

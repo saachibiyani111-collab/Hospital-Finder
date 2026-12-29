@@ -8,9 +8,9 @@ It was built as a Discrete Mathematics course project. The page shows the sets, 
 
 **Try it: <https://saachibiyani111-collab.github.io/Hospital-Finder/>** (allow location, or type your area).
 
-![Hospitals near Shivajinagar, Pune: 42 hospitals within 5 km ranked by road distance, with the road route to the first one drawn on the map](docs/screenshots/hospitals.jpg)
+![Hospitals near Shivajinagar, Pune: 204 hospitals within 5 km ranked by road distance, with the road route to the third one drawn on the map](docs/screenshots/hospitals.jpg)
 
-*The live site with real map data. The second hospital is nearer in a straight line (550 m against 870 m) but farther by road, so it is ranked second.*
+*The live site with real map data. The first two hospitals are almost equally near in a straight line (80 m and 90 m), but the second is 400 m away by road.*
 
 ![The first-aid guide for severe bleeding: the call strip, a 10-minute clock, the step checklist and the advice for the chosen age group](docs/screenshots/guide.png)
 
@@ -43,9 +43,9 @@ The page has a section called *The discrete maths behind these results*. It prin
 | **Propositional logic** | Urgency level = min(3, severity + vulnerable), which is the same as Emergency ⇔ Critical ∨ (Serious ∧ Vulnerable). The tests check the rule against its truth table for all 108 pairs of condition and age group | `urgencyFor`, `tests/logic.test.mjs` |
 | **Graphs** | The road network is a weighted graph, and the road distance to a hospital is the length of a shortest path in it. The OSRM routing service computes the shortest paths. This project does not implement a shortest-path algorithm itself: it sorts the hospitals by that weight and checks that the road is never shorter than the straight line | `rankHospitals`, `applyRoadDistances` |
 
-![The maths panel of the live site: the sets H, N and S with their sizes, the relations, the functions, the urgency truth table and the graph fact, all with live values](docs/screenshots/maths.png)
+![The maths panel of the live site: the sets H, N and S with their sizes, the relations, the functions, the urgency truth table and the graph fact, all with live values](docs/screenshots/maths.jpg)
 
-*The maths panel on the live site, for the hospital list shown above: 50 records received, 43 within 5 km, 42 after removing a duplicate. The road is on average 1.83 times the straight line there.*
+*The maths panel on the live site, for the hospital list shown above: 228 records received, 204 hospitals after removing duplicates. The road is on average 1.86 times the straight line there.*
 
 ![The mild fever guide for a senior citizen, marked "See a doctor today"](docs/screenshots/age-rule.png)
 
@@ -86,7 +86,7 @@ VS Code Live Server also works: start Live Server (port 5500). Keep `npm start` 
 | Command | What it checks | Size |
 |---|---|---|
 | `npm test` | The distance formula, the age and urgency rules, hospital ranking and recommendation, the chatbot. That the app's files fit together (the offline list, the install manifest, the security policy). The local server: the `.env` file and anything outside the project folder are never served, and the chat endpoint refuses malformed requests | 51 tests, no browser and no internet needed |
-| `npm run test:browser` | Every screen in a real browser: the hospital list with each map service failing in turn, location, all 36 guides for all 3 age groups, both clocks with the time moved forward as if the phone had been locked, the emergency sheet, the chat, the Back button, the app on a public file server and with the connection cut, keyboard use, and an accessibility check (axe-core, WCAG 2.1 levels A and AA) of 17 states in every colour theme, light and dark, desktop and phone | 86 checks |
+| `npm run test:browser` | Every screen in a real browser: the hospital list with each map service failing in turn, location, all 36 guides for all 3 age groups, both clocks with the time moved forward as if the phone had been locked, the emergency sheet, the chat, the Back button, the app on a public file server and with the connection cut, keyboard use, and an accessibility check (axe-core, WCAG 2.1 levels A and AA) of 17 states in every colour theme, light and dark, desktop and phone | 88 checks |
 
 Both run on GitHub for every push (the badge at the top).
 
@@ -107,7 +107,8 @@ The browser tests replace the public map services with stand-ins that return mad
 |---|---|
 | Location blocked or unavailable | A box to type the area, and a pin that can be dragged |
 | Location is rough (a laptop with no GPS) | A warning that distances may be wrong, and how to fix it |
-| The hospital service does not answer | A backup service, then the list saved in the browser with the time it was saved |
+| The hospital service does not answer | A backup search, with a notice that some hospitals may be missing and "Try again". If that fails too, the list saved in the browser with the time it was saved |
+| The place search fails once | It is tried a second time by itself. If it fails again, the page says so |
 | The routing service does not answer | Straight-line distances, labelled as such, with "Try again" |
 | No hospital within the radius | A button to search a wider radius |
 | No internet at all | The app still opens (after one earlier visit). Guides, chat and numbers work |

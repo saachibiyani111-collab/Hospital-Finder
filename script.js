@@ -94,6 +94,7 @@
         listStatus: 'idle',         // idle | loading | ready | error
         roadStatus: 'idle',         // idle | loading | ok | partial | failed
         cachedAt: null,
+        listSource: 'main',     // 'main' = Overpass, 'backup' = the Nominatim search, which returns at most 50 places
         requestId: 0,
         router: null,               // the routing service that answered last
         shown: CONFIG.PAGE_SIZE,
@@ -550,7 +551,11 @@
                 params.set('viewbox', [lng - 0.5, lat + 0.5, lng + 0.5, lat - 0.5].join(','));
             }
             try {
-                const places = await fetchJson(`${CONFIG.NOMINATIM}/search?${params}`, 10000);
+                // The public server now and then refuses a single request. One more try, a second later, usually works.
+                const places = await fetchJson(`${CONFIG.NOMINATIM}/search?${params}`, 10000).catch(async () => {
+                    await new Promise(resolve => setTimeout(resolve, 1200));
+                    return fetchJson(`${CONFIG.NOMINATIM}/search?${params}`, 10000);
+                });
                 if (!Array.isArray(places) || places.length === 0) {
                     results.innerHTML = '<li class="location-empty">No place found. Try a nearby landmark or the PIN code.</li>';
                     return;
@@ -786,10 +791,12 @@
         renderHospitals();
 
         let elements = null;
+        let source = 'main';
         try {
             elements = await fetchFromOverpass(location, radiusKm);
         } catch (error) {
             console.warn('Overpass did not answer, trying Nominatim.', error);
+            source = 'backup';
             try { elements = await fetchFromNominatim(location, radiusKm); } catch (second) { console.warn('Nominatim did not answer either.', second); }
         }
         if (requestId !== state.requestId) return;
@@ -799,8 +806,9 @@
             state.hospitals = built.hospitals;
             state.fetched = built.fetched;
             state.inRadius = built.inRadius;
+            state.listSource = source;
             writeStore('hf.hospitalCache', {
-                lat: location.lat, lng: location.lng, radiusKm, savedAt: Date.now(),
+                lat: location.lat, lng: location.lng, radiusKm, savedAt: Date.now(), source,
                 fetched: built.fetched, inRadius: built.inRadius, hospitals: built.hospitals
             });
         } else {
@@ -821,6 +829,7 @@
             state.fetched = cache.fetched;
             state.inRadius = cache.inRadius;
             state.cachedAt = cache.savedAt;
+            state.listSource = cache.source === 'backup' ? 'backup' : 'main';
         }
 
         applyRanking();
@@ -1024,6 +1033,10 @@
         if (state.listStatus !== 'ready' || state.hospitals.length === 0) { note.innerHTML = ''; return; }
         const saved = state.cachedAt
             ? `The map service did not respond, so this is the list saved in this browser at ${esc(new Date(state.cachedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}. ` : '';
+        // The backup search returns at most 50 places, so a nearer hospital can be missing from it. Never show it silently.
+        const backup = state.listSource === 'backup'
+            ? `<strong>Some hospitals may be missing.</strong> The main map service did not answer, so this ${state.cachedAt ? 'was' : 'is'} a shorter backup list. <button type="button" class="btn btn-link" id="retryList">Try again</button> `
+            : '';
         const withRoad = state.hospitals.filter(h => Number.isFinite(h.roadKm)).length;
         const messages = {
             idle: 'Sorted by straight-line distance.',
@@ -1034,9 +1047,11 @@
             partial: `Road distance is known for ${withRoad} of ${state.hospitals.length} hospitals. A grey marker shows a straight-line distance, and the road will be longer than that.`,
             failed: 'Road distances could not be loaded, so these are straight-line distances. The road will be longer than that. <button type="button" class="btn btn-link" id="retryRoads">Try again</button>'
         };
-        note.innerHTML = saved + messages[state.roadStatus];
+        note.innerHTML = saved + backup + messages[state.roadStatus];
         const retry = $('#retryRoads');
         if (retry) retry.addEventListener('click', () => loadRoadDistances(state.requestId));
+        const retryList = $('#retryList');
+        if (retryList) retryList.addEventListener('click', () => { $('#refreshButton').focus(); loadHospitals(); });
     }
 
     /** Four quick facts about the result, above the list. */
