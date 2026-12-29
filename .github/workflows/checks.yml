@@ -1,0 +1,37 @@
+# Runs on GitHub for every push: the unit tests, then the browser tests.
+# Nothing here needs a key or a secret, and no outside map server is contacted
+# (the browser tests use the stand-ins in tests/browser/stand-ins.mjs).
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+
+      - name: Unit tests (calculations, chatbot, files, local server)
+        run: npm test
+
+      - name: Install the browser-test packages
+        run: npm ci --prefix tests/browser
+
+      - name: Install the test browser
+        working-directory: tests/browser
+        run: npx playwright install --with-deps --no-shell chromium
+
+      - name: Browser tests (every screen, with stand-in map services)
+        run: npm run test:browser

@@ -36,17 +36,32 @@ Corrections to the old content:
 - The old code labelled every hospital "general, emergency" when the map gave no speciality, so the specialist filter matched every hospital. Now a speciality is shown only when the map lists it or the hospital's name shows it, and unknown is treated as unknown.
 - Hospital names were placed into the page without escaping. They are now escaped, so a name containing HTML cannot change the page.
 
+Improvements made before the project was published on GitHub:
+
+- **Clocks keep real time.** The burn and seizure clocks are worked out from the time of day, so they stay right when the phone locks its screen or the tab is in the background. While a clock or the compression beat runs, the screen is kept on. (5.7)
+- **The app opens without the internet** after one visit, and can be installed on a phone's home screen. (5.8)
+- **The Back button closes a guide** instead of leaving the app, and every guide has an address that can be sent as a link. (5.7)
+- **Keyboard and screen readers.** Pressing a button no longer throws the keyboard back to the top of the page: after "Show more", a filter, a ticked step, a closed guide and the like, the focus is where the user needs it. The tabs answer to the arrow keys. Each hospital's buttons say which hospital they are for. The two colour-contrast and labelling findings of an automated accessibility check were fixed.
+- **The maths panel always prints the right expression for S.** With a name search or a speciality chosen as well as a quick filter, it used to print only the quick filters next to a count that included all of them. (4.1)
+- **A second lock against harmful map data:** a Content-Security-Policy. (5.9)
+- **A public copy of the app makes no request to the Gemini helper,** which only ever runs on the user's own computer.
+- **Tests:** from 29 to 50, plus 86 checks in a real browser. (8)
+
 ## 3. How the code is organised
 
 ```
 index.html     page structure
+theme.js       applies the saved colours before the page is drawn
 style.css      design
 data.js        FACTS       sets and relations as plain data
 logic.js       DECISIONS   pure functions, no page access, fully testable
 chatbot.js     DIALOGUE    turns a message into an answer description
 script.js      PAGE        location, map, lists, guide pages, chat window
+sw.js          keeps a copy of the app in the browser, so it opens without the internet
+manifest.webmanifest, icons/     let a phone install the app on its home screen
 server.mjs     optional local server for the Gemini key
-tests/         29 automated tests for logic.js and chatbot.js
+tests/         50 automated tests for the rules, the files and the local server
+tests/browser/ 86 checks that drive the page in a real browser
 ```
 
 Data, logic and page code are kept apart on purpose. `logic.js` never touches the page, so each rule can be tested on its own and explained on its own.
@@ -80,7 +95,7 @@ The page has a section called "The discrete maths behind these results" that pri
 | A = { child, adult, senior } | age groups | `AGE_GROUPS` |
 | U = { 1, 2, 3 } | urgency levels: home care, doctor today, emergency | `URGENCY_LEVELS` |
 
-S ⊆ N ⊆ H always holds. Switching on quick filters takes an **intersection**: with "Emergency department" and "Open 24 hours" on, S = N ∩ E ∩ O. The maths panel on the page writes this expression out with the live count. The emergency and everyday guides form a **partition** of C: the two subsets are disjoint and their union is C (16 + 20 = 36). The three age groups form a partition of all ages.
+S ⊆ N ⊆ H always holds. Switching on quick filters takes an **intersection**: with "Emergency department" and "Open 24 hours" on, S = N ∩ E ∩ O. The maths panel on the page writes this expression out with the live count. A name search and a speciality are sets as well, so the panel writes them into the same expression, for example S = N ∩ { h : name or address contains "city" } ∩ E. The expression printed is therefore always the one that gives the count printed. The emergency and everyday guides form a **partition** of C: the two subsets are disjoint and their union is C (16 + 20 = 36). The three age groups form a partition of all ages.
 
 Removing duplicates is also a set idea. OpenStreetMap often holds the same hospital twice (as a point and as a building outline). Two records count as the same hospital if they have the same name and lie within 250 m, or if they lie within 40 m and one of them has no name.
 
@@ -312,10 +327,39 @@ Warning signs such as "blood in stool", "blue lips" or pregnancy add a caution a
 ### 5.7 Guide tools and the emergency sheet
 
 - **Checklist.** The steps a user has ticked are kept as a set D ⊆ {1, …, n}. Progress is |D| of n.
-- **Clock.** A guide may carry `timer: { label, minutes }`. The clock counts down once a second and beeps at zero. For a seizure it counts up and warns at 5 minutes, because that is when an ambulance must be called.
+- **Clock.** A guide may carry `timer: { label, minutes }`. The time shown is worked out from the time of day: seconds on the clock = seconds banked before the last pause + (now − time of the last start). It is not found by counting ticks. A phone that locks its screen, or a tab left in the background, gives the page very few ticks, and a clock that counted them would run slow. The clock beeps at zero. For a seizure it counts up and warns at 5 minutes, because that is when an ambulance must be called.
+- **Screen stays on.** While a clock or the compression beat is running, the app asks the phone not to dim or lock its screen, and lets it go when the clock stops.
 - **Chest-compression rhythm.** One beat every 60000 / 110 ≈ 545 ms, counted 1 to 30 and then repeated (30 pushes, then 2 breaths if trained).
 - **Read aloud.** The browser's speech engine reads the level, the steps and the advice for the age group, one sentence at a time.
+- **Guide address and the Back button.** An open guide has its own address, for example `…#guide/choking`. Every page of the browser's history remembers which guide was open on it. Back therefore closes the guide instead of leaving the app, Forward opens it again, and the address can be bookmarked or sent to someone as a link. On a public copy of the app, **Share** adds this link to the steps.
 - **Emergency sheet.** It reuses the recommendation rule of 5.4 with urgency level 3, so it never lists an eye or dental hospital, and builds the location message from the coordinates: "I need help. I am near ⟨place⟩ (accurate to about ⟨n⟩ m): ⟨map link⟩".
+
+### 5.8 Working without the internet
+
+`sw.js` is a service worker: a small script that the browser keeps beside the page.
+
+```
+first visit:
+    store a copy of the app's own 32 files (about 1.2 MB)
+
+every later request for one of the app's own files:
+    ask the network
+    if it answers: use the answer, and store it as the new copy
+    if it fails, or has not answered after 3 seconds: use the stored copy
+
+requests to the map services and to /api/: not touched
+```
+
+The network is asked first, so an update (or an edit while developing) shows at once. After one visit the page opens with no connection: the guides, the age groups, the chat helper and the emergency numbers work as usual, and the hospital list is the copy saved in the browser, with the time it was saved. When the connection returns, the list is fetched again.
+
+`tests/app-files.test.mjs` compares the list of files in `sw.js` with the files the page really loads. One wrong name in that list and the copy would never be stored, with no error on screen.
+
+### 5.9 Two locks against a harmful hospital name
+
+OpenStreetMap can be edited by anyone, so a hospital name could contain HTML or a script.
+
+1. Every piece of map data passes through one function (`esc`) before it is placed in the page, so it is shown as plain text.
+2. `index.html` carries a Content-Security-Policy. The browser runs only scripts that come from the app's own files, and lets the page talk only to the services listed there. Even if the first lock were forgotten somewhere, a script inside a hospital name would not run.
 
 ## 6. First-aid knowledge base
 
@@ -351,10 +395,15 @@ The text follows standard first-aid practice and is general guidance only. No me
 | No hospital within the radius | A button to search a wider radius |
 | Routing service does not answer | Straight-line distances, labelled as such, with "Try again". "Route" draws a dashed straight line and says so |
 | Gemini not set up or failing | The built-in assistant answers |
+| No internet at all | After one earlier visit the app still opens. A message says that the guides, the chat and the numbers work; the hospital list is the saved copy. When the connection returns the list is fetched again |
+| The phone locks its screen while a clock runs | The clock shows the right time when the page is back, because it is worked out from the time of day |
+| Port 3000 is already in use | `npm start` says so in one line, and how to choose another port |
 
 ## 8. Testing
 
-`npm test` runs 29 automated tests without a browser or the internet. They cover:
+`npm test` runs 50 automated tests without a browser or the internet, in three files.
+
+`tests/logic.test.mjs` (29 tests) covers the calculations and the chatbot:
 
 - Haversine against known city distances, symmetry, zero distance
 - the age function for every age from 0 to 120
@@ -365,6 +414,33 @@ The text follows standard first-aid practice and is general guidance only. No me
 - hospital recommendation for different conditions and age groups
 - 27 sample messages in English, Hinglish and Marathi, vague messages, thermometer readings
 - chatbot answers: emergencies, age detection, follow-ups, hospitals, numbers, distress
+
+`tests/app-files.test.mjs` (9 tests) checks that the files fit together: every file the page loads exists and is in the offline list of `sw.js`, the install manifest and its icons are valid, the security policy lists every outside service the code uses, and no API key is in the code.
+
+`tests/server.test.mjs` (12 tests) starts the local server and asks it for things over HTTP, the way a browser would. The `.env` file, other hidden files and anything outside the project folder are never served. The chat endpoint refuses malformed requests and requests from other websites before anything is sent to Gemini.
+
+`tests/browser/` holds 86 more checks that drive the page in a real browser (Chromium). The public map services are replaced by stand-ins with made-up hospitals, so the result is the same on every run and no outside server is loaded. They cover:
+
+- the hospital list: ranking by road distance, duplicates, a hospital name that contains HTML, radius, search, filters, sorting, route, sharing
+- every service failing in turn: routing, the hospital service, all of them, and no saved list
+- location: a good reading, a rough one, a refused one, typing an area, dragging the pin
+- all 36 guides for all 3 age groups (108 pages), the checklist, both clocks with the time moved forward as if the phone had been locked, the compression beat, reading aloud
+- the front desk, the emergency sheet, the emergency numbers and the chat, including the Gemini layer answered by a stand-in
+- guide addresses, Back and Forward, the screen lock
+- the app on a plain public file server in a sub-folder, and opening it with the connection cut
+- keyboard use: after every press the keyboard focus is where a user needs it
+- accessibility: axe-core finds nothing against WCAG 2.1 levels A and AA on 17 states of the app, in 3 colour themes, light and dark, desktop and phone
+
+They need two npm packages, kept apart from the app in `tests/browser/`:
+
+```
+cd tests/browser
+npm install
+npx playwright install chromium
+npm test
+```
+
+Both sets of tests run on GitHub for every push (`.github/workflows/checks.yml`).
 
 Manual checks to repeat on the page before a demo:
 
@@ -381,6 +457,9 @@ Manual checks to repeat on the page before a demo:
 | Open *Small burn or scald* and start the clock | It counts down from 20:00 |
 | Palette button, then dark mode | Colours change and are remembered after a reload |
 | Turn off the internet and press Refresh | The saved list appears with the time it was saved |
+| Turn off the internet and reload the page | The app still opens; guides, chat and numbers work |
+| Open a guide, then press the browser's Back button | The guide closes and the page stays open |
+| Start the 20-minute clock, use another tab for a minute, come back | The clock shows a minute less, not the time it had when you left |
 | Switch Child, Adult, Senior on *Mild fever* | Senior changes to "See a doctor today" |
 | Type 72 in the age box | Senior citizen is selected; the maths panel shows g(72) |
 | Chat: "halka bukhar hai", then "what not to do" | Mild fever steps, then its "do not" list |
@@ -396,6 +475,8 @@ Manual checks to repeat on the page before a demo:
 - The public Overpass, Nominatim and OSRM servers are free shared services and can be slow or busy.
 - On a laptop the position is only as good as the browser's Wi-Fi or network estimate. The user may need to correct it.
 - The first-aid text is general guidance. It has not been reviewed by a doctor for this project.
+- The app opens without the internet only in a browser that has opened it once with a connection.
+- The browser tests use stand-in map services. They prove that the app handles the answers and the failures correctly, not that the public servers are up.
 
 - Reading aloud uses the voices installed in the browser, so the accent and quality differ from one computer to another.
 
@@ -437,7 +518,7 @@ The message is normalised and compared with each guide's keywords, which include
 The built-in assistant is rule-based: keyword scoring plus a decision list. It works offline. Gemini is an optional second layer for questions outside the 36 guides.
 
 **What if the internet is slow during the demo?**
-The page, icons, fonts and map library are local. The guides, age groups, emergency numbers and chatbot work with no internet. The hospital list falls back to the copy saved in the browser.
+The page, icons, fonts and map library are local. The guides, age groups, emergency numbers and chatbot work with no internet. The hospital list falls back to the copy saved in the browser. After one visit the browser also keeps a copy of the app itself (`sw.js`), so even reloading the page works with no connection.
 
 **What happens to the set of hospitals when I switch on two filters?**
 Each filter is a subset of N. Two filters together give the intersection, for example N ∩ E ∩ O, so the list can only get shorter. The page prints the expression and the count.
@@ -446,4 +527,13 @@ Each filter is a subset of N. Two filters together give the intersection, for ex
 It is the shortest path in the road graph from the user to the hospital, returned by the routing service as a sequence of points. We draw it; we do not compute it.
 
 **How do you know the code is correct?**
-29 automated tests cover the formulas and rules, including all 108 condition and age pairs of the urgency rule.
+50 automated tests cover the formulas and rules (including all 108 condition and age pairs of the urgency rule), the app's files and the local server. 86 more checks drive the page in a real browser, with stand-ins for the map services, and include an accessibility check of every screen. All of them run on GitHub for every push.
+
+**Why does the clock not simply count seconds?**
+Counting works only while the page gets a tick every second. A locked phone or a background tab gives far fewer ticks, so a counted clock runs slow, and the 5-minute seizure warning would come late. The app stores the time the clock was started and subtracts it from the time now.
+
+**How does the app open without the internet?**
+A service worker (`sw.js`) stores a copy of the app's files on the first visit. Later it asks the network first and uses the stored copy when the network does not answer. Hospitals and the map still need the internet.
+
+**Hospital names come from a map anyone can edit. Can a bad name harm the page?**
+No. Map data is escaped before it is placed in the page, so it is shown as text. A Content-Security-Policy is a second lock: the browser runs only scripts from the app's own files.
