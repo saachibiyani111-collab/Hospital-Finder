@@ -1,0 +1,449 @@
+# Hospital Finder and Emergency Guidance System
+
+## Methodology, algorithms and discrete mathematics
+
+This document describes the project exactly as the code works today. Every formula and rule below can be found in `logic.js`, `data.js` or `chatbot.js`, and the main ones are checked by `npm test`.
+
+---
+
+## 1. What the app does
+
+1. Finds where the user is, shows how accurate that position is, and lets the user correct it.
+2. Lists hospitals within 2, 5 or 10 km, nearest by **road distance** first, with the straight-line distance beside it. The list can be filtered and sorted, and the road route to a hospital can be drawn on the map.
+3. Gives first-aid guidance for 36 problems (16 emergencies and 20 everyday problems) that changes with the age group: child, adult or senior citizen. Guides have a step checklist, a clock for timed steps, a chest-compression rhythm, and can be read aloud, printed and shared.
+4. Recommends hospitals that suit the problem and the age group.
+5. Answers questions in a chatbot that works without the internet.
+6. Has an emergency sheet (SOS): call 108 or 112, nearest suitable hospital, send your location, life-saving guides.
+7. Shows Indian emergency numbers.
+
+## 2. Changes made after the review
+
+| Review comment | What was wrong | What was done |
+|---|---|---|
+| UI | Heavy inline styles, all-capitals text, no map | New design in `style.css`: royal blue and white, hospital cards with a kilometre-stone distance marker, a live map with the route line, a quick-facts strip, filters and sorting. Triage colours (red, amber, green) always carry words too. Three colour themes and dark mode. On phones there is an app-style bar at the bottom. Icons, fonts and the map library are stored locally |
+| Location accuracy | The app used the first reading the browser gave. On a laptop that reading can be several km off, and the page gave no sign of it | The app listens for up to 12 seconds and keeps the most accurate reading. It shows the accuracy in metres, warns when the reading is rough, and lets the user drag a pin or type an area. It also shows the place name so the user can see if it is right |
+| Wrong distance | Only the straight-line (Haversine) distance was shown, which is always shorter than the road. It was also measured from an inaccurate position | The list now shows road distance and driving time from the OSRM routing service, and the straight-line distance for comparison. If the routing service fails, the page says clearly that the distances are straight-line |
+| Three categories | None | Child (0–12), Adult (13–59), Senior citizen (60+). The choice changes the advice, the urgency level, the hospitals recommended, the helplines highlighted and the chatbot's answers |
+| First aid for normal problems | Only 9 emergencies | 20 everyday problems added: mild fever, cold and cough, sore throat, headache, acidity, loose motions, vomiting, stomach ache, constipation, small cut, small burn, nosebleed, sprain, insect bite, dehydration, dizziness, toothache, eye irritation, skin rash, body ache. Each has home-care steps, what not to do, when to see a doctor, and a note for each age group |
+| Chatbot | Needed a Gemini key and a running server, so it failed without them | A built-in assistant answers from the guides with no internet. Gemini is used only for questions outside the guides, and the built-in reply is the fallback |
+
+Corrections to the old content:
+
+- The poison helpline is now the National Poisons Information Centre number, 1800 116 117.
+- The advice to give activated charcoal was removed. Choking now starts with back blows.
+- 112 and the helplines for children (1098) and senior citizens (14567) were added.
+- The old page showed a "bed availability" line for every hospital although no such data existed. It was removed. A bed count is shown only when OpenStreetMap lists one.
+- The old code labelled every hospital "general, emergency" when the map gave no speciality, so the specialist filter matched every hospital. Now a speciality is shown only when the map lists it or the hospital's name shows it, and unknown is treated as unknown.
+- Hospital names were placed into the page without escaping. They are now escaped, so a name containing HTML cannot change the page.
+
+## 3. How the code is organised
+
+```
+index.html     page structure
+style.css      design
+data.js        FACTS       sets and relations as plain data
+logic.js       DECISIONS   pure functions, no page access, fully testable
+chatbot.js     DIALOGUE    turns a message into an answer description
+script.js      PAGE        location, map, lists, guide pages, chat window
+server.mjs     optional local server for the Gemini key
+tests/         29 automated tests for logic.js and chatbot.js
+```
+
+Data, logic and page code are kept apart on purpose. `logic.js` never touches the page, so each rule can be tested on its own and explained on its own.
+
+External services used at run time:
+
+| Service | Used for | If it fails |
+|---|---|---|
+| Browser Geolocation API | Position and its accuracy | The user types an area or drags the pin |
+| Overpass API (OpenStreetMap) | Hospitals within the radius | Nominatim search is tried, then the list saved in the browser |
+| OSRM routing service | Road distance and driving time | Straight-line distance, clearly labelled |
+| Nominatim | Place name, area search | Coordinates are shown instead |
+| Google Gemini (optional) | Chat questions outside the guides | Built-in reply |
+
+---
+
+## 4. Discrete mathematics in the project
+
+The page has a section called "The discrete maths behind these results" that prints the values below live.
+
+### 4.1 Sets
+
+| Symbol | Meaning | In the code |
+|---|---|---|
+| H | all hospital records received from the map | `built.fetched` |
+| N = { h ∈ H : d(u, h) ≤ r } | hospitals within radius r of the user u | `buildHospitalList` |
+| S ⊆ N | hospitals left after the name search, the speciality filter and the quick filters | `visibleHospitals` |
+| E, O, G, T ⊆ N | quick filters: has an emergency department, open 24 hours, government, has a telephone number | `FILTERS` |
+| C | the 36 conditions (guides) | `GUIDES` |
+| P | the 20 specialities | `SPECIALITIES` |
+| A = { child, adult, senior } | age groups | `AGE_GROUPS` |
+| U = { 1, 2, 3 } | urgency levels: home care, doctor today, emergency | `URGENCY_LEVELS` |
+
+S ⊆ N ⊆ H always holds. Switching on quick filters takes an **intersection**: with "Emergency department" and "Open 24 hours" on, S = N ∩ E ∩ O. The maths panel on the page writes this expression out with the live count. The emergency and everyday guides form a **partition** of C: the two subsets are disjoint and their union is C (16 + 20 = 36). The three age groups form a partition of all ages.
+
+Removing duplicates is also a set idea. OpenStreetMap often holds the same hospital twice (as a point and as a building outline). Two records count as the same hospital if they have the same name and lie within 250 m, or if they lie within 40 m and one of them has no name.
+
+### 4.2 Relations
+
+Three relations are stored as data in `data.js`.
+
+| Relation | Subset of | Size | Example |
+|---|---|---|---|
+| Needs | C × P | 68 pairs | (chest pain, cardiology) |
+| Vulnerable | C × A | 17 pairs | (mild fever, senior) |
+| Describes | Words × C | 742 keyword entries | ("bukhar", mild fever) |
+
+A fourth relation is built at run time from the map data:
+
+- **Offers ⊆ H × P.** A pair (h, p) is added when OpenStreetMap tags the hospital with that speciality, or when the hospital's name contains a tell-tale word ("Heart", "Eye", "Children", "Ortho" and so on).
+
+Suitability is the **composition** of Needs with the inverse of Offers:
+
+```
+Suitable(c, h)  ⇔  ∃ p ∈ P : (c, p) ∈ Needs ∧ (h, p) ∈ Offers
+```
+
+Needs is a relation and not a function, because one condition can need several specialities and one speciality serves several conditions (many-to-many).
+
+### 4.3 Functions
+
+| Function | Domain → codomain | Notes |
+|---|---|---|
+| g, age group | { 0, …, 130 } → A | g(a) = child if a ≤ 12, senior if a ≥ 60, otherwise adult. Total, onto, not one-to-one |
+| d, Haversine distance | Locations × Locations → ℝ≥0 | Symmetric: d(x, y) = d(y, x). d(x, x) = 0 |
+| s, severity score | C → { 1, 2, 3 } | mild 1, serious 2, critical 3 |
+| v, vulnerability | C × A → { 0, 1 } | characteristic function of the relation Vulnerable |
+| u, urgency level | C × A → U | u(c, a) = min(3, s(c) + v(c, a)) |
+
+Haversine formula, with φ latitude and λ longitude in radians and R = 6371.0088 km:
+
+```
+a = sin²(Δφ / 2) + cos φ₁ · cos φ₂ · sin²(Δλ / 2)
+d = 2R · atan2(√a, √(1 − a))
+```
+
+Check: Pune (18.5204, 73.8567) to Mumbai (19.0760, 72.8777) gives 120.2 km.
+
+### 4.4 Propositional logic
+
+For a condition c and age group a, let
+
+- C = "c is critical", S = "c is serious", M = "c is mild" (exactly one is true)
+- V = "age group a is vulnerable for c"
+
+The urgency rule u = min(3, s + v) is equivalent to these three propositions:
+
+```
+Emergency    ⇔  C ∨ (S ∧ V)
+DoctorToday  ⇔  (S ∧ ¬V) ∨ (M ∧ V)
+HomeCare     ⇔  M ∧ ¬V
+```
+
+Truth table (the only six possible rows):
+
+| Severity | s | V | v | s + v | Level | Action |
+|---|---|---|---|---|---|---|
+| mild | 1 | F | 0 | 1 | 1 | Home care is usually enough |
+| mild | 1 | T | 1 | 2 | 2 | See a doctor today |
+| serious | 2 | F | 0 | 2 | 2 | See a doctor today |
+| serious | 2 | T | 1 | 3 | 3 | Go to a hospital now |
+| critical | 3 | F | 0 | 3 | 3 | Emergency: call 108 now |
+| critical | 3 | T | 1 | 4 → 3 | 3 | Emergency: call 108 now |
+
+Worked examples:
+
+| Condition | Child | Adult | Senior |
+|---|---|---|---|
+| Mild fever (mild, vulnerable: senior) | 1 | 1 | 2 |
+| Loose motions (mild, vulnerable: child, senior) | 2 | 1 | 2 |
+| Fracture (serious, vulnerable: senior) | 2 | 2 | 3 |
+| Chest pain (critical) | 3 | 3 | 3 |
+
+There are 36 × 3 = 108 (condition, age group) pairs. The rule gives level 1 for 45 of them, level 2 for 25 and level 3 for 38. The test suite checks all 108 pairs against the three propositions above.
+
+The chatbot uses a second rule of the same kind, "safety first": if the best match is not critical but some critical guide matched with a score of 5 or more, the critical guide is answered first. Example: "headache and slurred speech" gives the stroke guide, not the headache guide.
+
+### 4.5 Graphs
+
+The road network is a **weighted graph**: junctions are vertices, road segments are edges, and segment lengths are the weights. The road distance from the user to a hospital is the length of the **shortest path** between the two vertices nearest to them.
+
+What our code does and does not do:
+
+- The shortest paths are computed by the **OSRM routing service** on OpenStreetMap road data. OSRM uses speed-up techniques (contraction hierarchies, multi-level Dijkstra) that build on Dijkstra's shortest-path algorithm. **We did not implement a shortest-path algorithm ourselves.**
+- Our code sends the user's position and the hospitals' positions (90 hospitals per request), receives the path lengths, and sorts the hospitals by that weight.
+- When the user presses **Route**, the service returns that shortest path as an ordered list of points (a walk through the graph's vertices) and our code draws it on the map as a line. If the service does not answer, a dashed straight line is drawn and labelled as such.
+- Our code also enforces one graph fact: a path along roads can never be shorter than the straight line, so road ≥ Haversine. The page checks this for every hospital on screen and reports the average ratio of road distance to straight-line distance.
+
+The user and the hospitals also form a **star graph** K₁,ₙ: one centre (the user), n leaves (the hospitals), each edge weighted by road distance. Ranking is sorting the edges of that star by weight.
+
+The relation Needs can be drawn as a **bipartite graph** between conditions and specialities, with 68 edges.
+
+### 4.6 Counting and complexity
+
+| Step | Time | Why |
+|---|---|---|
+| Haversine distance | O(1) | fixed number of operations |
+| Normalise n map records | O(n) | one pass |
+| Radius filter | O(n) | one comparison each |
+| Remove duplicates | O(n²) worst case | each record is compared with those already kept; n is a few hundred at most |
+| Sort by distance | O(n log n) | comparison sort |
+| Recommend for one condition | O(n · k) | n hospitals, k specialities needed (k ≤ 3) |
+| Match a message to guides | O(G · K) | G = 36 guides, K keywords per guide, 742 in total |
+| Urgency level | O(1) | one addition and a minimum |
+
+---
+
+## 5. Algorithms
+
+### 5.1 Getting the location
+
+```
+locateByDevice():
+    start watching the device position (high accuracy on)
+    on each reading (lat, lng, accuracy):
+        if it is the first reading:
+            use it at once and load hospitals
+            keep listening for 12 more seconds
+        else if it is more accurate than the one in use:
+            if it moved the position by more than 100 m: use it and reload hospitals
+            else: only update the accuracy shown
+        if accuracy ≤ 30 m: stop listening
+    if the browser reports an error and nothing was received:
+        open the "type your area" box
+```
+
+Accuracy is graded for the user: up to 100 m is good, up to 1 km is fair, more than 1 km is poor and shows a warning. A position set by hand (pin or area search) is stored in the browser for 12 hours.
+
+### 5.2 Building the hospital list
+
+```
+buildHospitalList(records, user, r):
+    H ← normalise each record; drop those without coordinates,
+        non-hospitals and veterinary hospitals
+    N ← { h ∈ H : haversine(user, h) ≤ r }, sorted by straight-line distance
+    kept ← empty list
+    for h in N:
+        if no hospital in kept is the same place as h: append h
+    return kept
+```
+
+Normalising a record picks the name (English name when the main name is in another script), builds an address, reads phone, emergency department, 24-hour opening and bed count when the map has them, and builds the Offers pairs.
+
+### 5.3 Road distance and ranking
+
+```
+loadRoadDistances():
+    for each group of 90 hospitals, nearest first:
+        ask the routing service for distance and time from the user to each one (one request)
+        if the first service fails, ask the second one
+    if no answer arrives at all: ask for a single route to each of the 8 nearest hospitals
+    for each hospital with an answer: road ← max(answer, straight-line)
+
+rankHospitals(list):
+    if no road distance is known: sort by straight-line distance
+    else: sort by road distance. A hospital without one is placed by its
+          straight-line distance, which is a lower bound of its road distance
+```
+
+The lower bound makes the top of a partly measured list trustworthy. Since road(h) ≥ straight(h), a hospital with a known road distance of x km is certainly nearer than any hospital whose straight-line distance alone is more than x km.
+
+The page always states which ordering is in use.
+
+### 5.4 Recommending hospitals for a condition
+
+Each hospital is placed in a tier for condition c, age group a and urgency level L:
+
+```
+tier 3  if L = 3 and the hospital is tagged "no emergency department"
+tier 1  if a = child and the hospital offers paediatrics
+tier 3  if a ≠ child and it is a children-only hospital
+tier 1  if Suitable(c, h)                      (specialist match)
+tier 2  if it is a general hospital, or nothing is known about it
+tier 3  otherwise (single-speciality hospital of another kind: eye, dental, maternity ...)
+```
+
+Tier 3 hospitals are left out. The rest are ordered like this:
+
+- **Emergency (L = 3):** by distance only. Minutes matter more than the exact speciality.
+- **Otherwise:** tier 1 before tier 2, each by distance.
+
+Records without a name go last within their group.
+
+Sorting options change only the order of S, not its members: nearest first (the ranking above), fastest first (driving time, ties broken by distance), or by name.
+
+### 5.5 Matching a message to a guide
+
+```
+normalise the message: lower case, remove punctuation
+for each guide:
+    score ← 0
+    for each keyword found: score += 3 for one word, 2n + 1 for a phrase of n words
+    if score > 0: add 2 for each "strong" word, subtract 3 for each "weak" word
+keep guides with score ≥ 3, highest first (ties: more severe first)
+```
+
+Longer phrases score more because they are more specific: "pain in chest" (7) beats "gas" (3). Strong and weak words separate the mild and serious version of the same problem: "small cut on finger" goes to *Small cut*, "deep cut bleeding a lot" goes to *Severe bleeding*.
+
+After scoring:
+
+1. If the message holds a thermometer reading, it decides between the two fever guides. The line is 101 °F (38.3 °C). Numbers followed by "years", "days", "kg" are ignored.
+2. Safety first: a clearly matched critical guide replaces a milder top match.
+3. If the mild and serious version of one problem score within 1 point, the chatbot asks a question ("How high is the fever?") instead of guessing.
+
+### 5.6 The chatbot's order of decisions
+
+The chatbot is a decision list. The first rule that applies gives the answer.
+
+1. A suggestion button was pressed → show exactly that.
+2. Words of distress or self-harm → the Tele-MANAS helpline 14416 and 112.
+3. An age is mentioned ("my 5 year old", "dadi", "70 saal") → switch the age group.
+4. The message matches a guide → the guide for the current age group. An emergency answer starts with "call 108".
+5. A follow-up ("what not to do", "when to see a doctor") → the same guide, other part.
+6. Asks for a hospital → the three nearest suitable ones from the live list.
+7. Asks for numbers → emergency numbers.
+8. Greeting, thanks or help.
+9. Nothing matched → suggestions. If Gemini is available, the question is sent there.
+
+Warning signs such as "blood in stool", "blue lips" or pregnancy add a caution at the top of whatever answer is given.
+
+---
+
+### 5.7 Guide tools and the emergency sheet
+
+- **Checklist.** The steps a user has ticked are kept as a set D ⊆ {1, …, n}. Progress is |D| of n.
+- **Clock.** A guide may carry `timer: { label, minutes }`. The clock counts down once a second and beeps at zero. For a seizure it counts up and warns at 5 minutes, because that is when an ambulance must be called.
+- **Chest-compression rhythm.** One beat every 60000 / 110 ≈ 545 ms, counted 1 to 30 and then repeated (30 pushes, then 2 breaths if trained).
+- **Read aloud.** The browser's speech engine reads the level, the steps and the advice for the age group, one sentence at a time.
+- **Emergency sheet.** It reuses the recommendation rule of 5.4 with urgency level 3, so it never lists an eye or dental hospital, and builds the location message from the coordinates: "I need help. I am near ⟨place⟩ (accurate to about ⟨n⟩ m): ⟨map link⟩".
+
+## 6. First-aid knowledge base
+
+Each guide in `data.js` has the same fields:
+
+```
+id, category (emergency | everyday), severity (critical | serious | mild)
+vulnerable   age groups at higher risk
+needs        specialities that suit the problem
+signs        how to recognise it
+steps        what to do now, in order
+avoid        what not to do
+emergencyIf  signs that mean call 108
+doctorIf     signs that mean see a doctor
+ageNotes     separate advice for child, adult, senior
+keywords, strong, weak     for matching typed messages
+timer        optional clock for a timed step        cpr   shows the compression rhythm
+```
+
+Emergencies (16): severe bleeding, chest pain or heart attack, stroke, choking, unresponsive or not breathing, breathing difficulty or asthma attack, seizure, severe allergic reaction, serious burns, poisoning, snake bite, heatstroke, fracture, head injury, dog or animal bite, high fever.
+
+Everyday problems (20): listed in section 2.
+
+The text follows standard first-aid practice and is general guidance only. No medicine doses are given, apart from three standard first-aid instructions: one aspirin tablet for a suspected heart attack in an adult, puffs of the person's own reliever inhaler in an asthma attack, and the recipe for ORS.
+
+## 7. What happens when something fails
+
+| Situation | What the user sees |
+|---|---|
+| Location blocked or unavailable | A box to type the area, and the pin can be dragged |
+| Location is rough (over 1 km) | A warning that distances may be wrong, with how to fix it |
+| Hospital service does not answer | Backup service, then the list saved in the browser with the time it was saved |
+| No hospital within the radius | A button to search a wider radius |
+| Routing service does not answer | Straight-line distances, labelled as such, with "Try again". "Route" draws a dashed straight line and says so |
+| Gemini not set up or failing | The built-in assistant answers |
+
+## 8. Testing
+
+`npm test` runs 29 automated tests without a browser or the internet. They cover:
+
+- Haversine against known city distances, symmetry, zero distance
+- the age function for every age from 0 to 120
+- the urgency rule against its truth table for all 108 pairs
+- completeness of all 36 guides
+- hospital normalisation, speciality detection, duplicate removal, radius filter
+- road distance never below the straight line, and both ranking modes
+- hospital recommendation for different conditions and age groups
+- 27 sample messages in English, Hinglish and Marathi, vague messages, thermometer readings
+- chatbot answers: emergencies, age detection, follow-ups, hospitals, numbers, distress
+
+Manual checks to repeat on the page before a demo:
+
+| Try this | Expected |
+|---|---|
+| Allow location | Place name and "accurate to about … m" appear; hospitals load |
+| Block location and reload | The "type your area" box opens; typing an area loads hospitals |
+| Drag the blue pin | "Set by you" appears; distances and order update |
+| Press Directions on the first hospital | Google Maps opens; its road distance is close to ours |
+| Change 5 km to 2 km and 10 km | The count changes; the dashed circle on the map changes |
+| Press Route on a hospital | The road route is drawn; a bar on the map gives distance and time |
+| Switch on a quick filter | The list shrinks; the maths panel shows S = N ∩ … |
+| Press SOS | The sheet shows 108, 112, the nearest suitable hospital and the location buttons |
+| Open *Small burn or scald* and start the clock | It counts down from 20:00 |
+| Palette button, then dark mode | Colours change and are remembered after a reload |
+| Turn off the internet and press Refresh | The saved list appears with the time it was saved |
+| Switch Child, Adult, Senior on *Mild fever* | Senior changes to "See a doctor today" |
+| Type 72 in the age box | Senior citizen is selected; the maths panel shows g(72) |
+| Chat: "halka bukhar hai", then "what not to do" | Mild fever steps, then its "do not" list |
+| Chat: "my 5 year old has loose motions" | Age switches to Child; "See a doctor today" |
+| Chat: "chest pain" | Starts with "call 108" |
+
+## 9. Limits of the project
+
+- Hospital data comes from OpenStreetMap, which volunteers edit. Some hospitals are missing, and many have no speciality, phone or emergency tag. Specialities read from a hospital's name are a best guess.
+- There is no live bed availability. No public source provides it.
+- Driving times assume free-flowing roads. There is no traffic data.
+- Shortest paths come from the OSRM service. Our own code does not run Dijkstra's algorithm.
+- The public Overpass, Nominatim and OSRM servers are free shared services and can be slow or busy.
+- On a laptop the position is only as good as the browser's Wi-Fi or network estimate. The user may need to correct it.
+- The first-aid text is general guidance. It has not been reviewed by a doctor for this project.
+
+- Reading aloud uses the voices installed in the browser, so the accent and quality differ from one computer to another.
+
+Possible extensions: download the road graph around the user and run our own Dijkstra or A* search; store guides in other Indian languages; add clinics and pharmacies; add an offline map; voice input for the chat.
+
+## 10. Questions likely in the viva
+
+**Why is the road distance different from the straight-line distance?**
+The straight line is the Haversine distance over the Earth's surface. Roads bend, and rivers, railway lines and one-way streets force detours. The road distance is the shortest path in the road graph, so it is always at least the straight-line distance.
+
+**Why did the app show a wrong location earlier, and how is it fixed?**
+A laptop has no GPS. The browser estimates the position from nearby Wi-Fi or the internet address and may be wrong by kilometres. Earlier the app trusted the first reading. Now it keeps the most accurate of several readings, shows the accuracy, warns when it is poor and lets the user correct the pin.
+
+**Is Needs a function?**
+No. One condition relates to several specialities, so it is a many-to-many relation. The age-group mapping g is a function because every age has exactly one group.
+
+**Is g one-to-one? Is it onto?**
+Not one-to-one: g(5) = g(7) = child. It is onto: each of the three groups is the image of some age.
+
+**How is urgency decided?**
+u = min(3, s + v): severity score plus one if the age group is vulnerable, capped at 3. In logic form, Emergency ⇔ Critical ∨ (Serious ∧ Vulnerable).
+
+**Where is graph theory used? Did you implement Dijkstra?**
+The road network is a weighted graph and the road distance is a shortest-path length. The OSRM service computes the shortest paths. We did not implement Dijkstra. We sort the results and check that road ≥ straight line.
+
+**Why are some hospitals left out of a recommendation?**
+An eye, dental or maternity hospital cannot treat a heart attack. They fall in tier 3 and are removed. A children's hospital is recommended only for a child.
+
+**Why is the nearest hospital first in an emergency even if it is not a specialist?**
+In an emergency, time matters most. Any general hospital can start treatment and refer the patient.
+
+**What is the time complexity of ranking?**
+Computing n distances is O(n), sorting is O(n log n). Removing duplicates is O(n²) in the worst case, which is fine for a few hundred records.
+
+**How does the chatbot understand "halka bukhar hai"?**
+The message is normalised and compared with each guide's keywords, which include Hindi and Marathi words in Roman letters. "halka bukhar" is a two-word phrase worth 5 points for *Mild fever*, and "halka" is a weak word for *High fever*.
+
+**Does the chatbot use AI?**
+The built-in assistant is rule-based: keyword scoring plus a decision list. It works offline. Gemini is an optional second layer for questions outside the 36 guides.
+
+**What if the internet is slow during the demo?**
+The page, icons, fonts and map library are local. The guides, age groups, emergency numbers and chatbot work with no internet. The hospital list falls back to the copy saved in the browser.
+
+**What happens to the set of hospitals when I switch on two filters?**
+Each filter is a subset of N. Two filters together give the intersection, for example N ∩ E ∩ O, so the list can only get shorter. The page prints the expression and the count.
+
+**What is the route line on the map?**
+It is the shortest path in the road graph from the user to the hospital, returned by the routing service as a sequence of points. We draw it; we do not compute it.
+
+**How do you know the code is correct?**
+29 automated tests cover the formulas and rules, including all 108 condition and age pairs of the urgency rule.
